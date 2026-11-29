@@ -27,6 +27,17 @@
       </div>
     </header>
 
+    <p id="status" class="muted small" role="status"></p>
+
+    <!-- The one task to do now, and the one after it -->
+    <section id="nowCard" class="now-card" hidden>
+      <p class="now-label" id="nowLabel">Now</p>
+      <p class="now-task" id="nowTask"></p>
+      <p class="muted small" id="nowMeta"></p>
+      <button class="primary wide now-done" id="nowDone">Done</button>
+      <p class="next-row" id="nextRow"><span class="next-label">Next</span> <span id="nextTask"></span></p>
+    </section>
+
     <!-- Running timer (hidden when idle) -->
     <section id="timerCard" class="timer-card" hidden>
       <p class="muted small" id="tPhase">Work</p>
@@ -42,23 +53,10 @@
     </section>
 
     <!-- Start focus button (hidden while running) -->
-    <button class="primary wide" id="focusBtn">Start focus</button>
+    <button class="ghost wide" id="focusBtn">Start focus</button>
 
-    <div class="seg" role="tablist" aria-label="Group tasks by">
-      <button role="tab" data-group="category" aria-selected="true">Category</button>
-      <button role="tab" data-group="day" aria-selected="false">Day</button>
-    </div>
-
-    <p id="status" class="muted small" role="status"></p>
-
-    <!-- This week's tasks -->
+    <!-- All of this week's tasks, sorted by assigned day -->
     <section id="taskList"></section>
-
-    <!-- Carry-over from earlier weeks (muted) -->
-    <section id="carrySection" class="carry" hidden>
-      <h2>Carried over</h2>
-      <div id="carryList"></div>
-    </section>
   </main>
 
   <!-- Focus setup dialog -->

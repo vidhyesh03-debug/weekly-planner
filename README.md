@@ -71,16 +71,27 @@ edit → Version: New version*. Otherwise the old code keeps running.
 
 ### 2. Adding tasks (in the sheet)
 
-`Tasks` columns: `id | task | category | week_start | status | done_at`
+`Tasks` columns: `id | task | category | week_start | assigned_day | status | done_at`
 
 - `id` — anything unique (`t1`, `t2`, …).
-- `week_start` — the **Monday** of that week, as `2026-11-30` or day-first `30/11/2026`.
-  `setup()` formats this column as plain text so Sheets won't convert it.
+- `week_start` — the **Monday** of that week, as `30/11/2026` (or `2026-11-30`).
+- `assigned_day` — the day you plan to do it, Monday to Saturday of that week,
+  as `DD/MM/YYYY`. Leave blank if you haven't decided.
 - `status` — `pending` (or blank). The app sets `done`.
 - `done_at` — leave blank; the app fills it.
 
-Any task with a `week_start` before this Monday that's still pending shows up
-under **Carried over** (muted). To move it properly, change its `week_start`.
+`setup()` formats the two date columns as plain text so Sheets won't convert
+them. Columns are found by their header name, so the order is only for you.
+
+**How the app orders tasks**
+- Pending tasks are sorted by `assigned_day`, earliest first. Every task is
+  equally important: there's no ranking by category or anything else, and
+  tasks on the same day keep the sheet's order.
+- Blank `assigned_day` goes to the end (**No day yet**).
+- **Rollover:** a pending task whose day has passed is never hidden. It moves
+  into **Today**, at the top, marked *carried over from …*. The same goes for
+  pending tasks from an earlier week (with no day, they count from that
+  week's Monday). They stay until you tap Done or change their day.
 
 ### 3. GitHub Pages
 
@@ -96,11 +107,15 @@ When you change any app file, bump `VERSION` in `sw.js` so installed copies upda
 
 ## Using it
 
-- **Done** — tap once, it turns into **Sure?**, tap again within 3 s. (There's
-  no undo in the app on purpose; to undo, edit the sheet.)
-- **Category / Day** — the sheet has no "day" column, so *Day* view shows the
-  open tasks on top, then Monday–Sunday with what you finished each day.
-  *Category* groups this week's tasks by category.
+- **Now / Next** — the top card shows the one task to do now (the first in
+  the order above) and the next one under it. Below is the whole list:
+  **Today** (incl. carried over), **Later this week**, **No day yet**, and
+  **Done this week**.
+- **Done** — tap once, it turns into **Sure?**, tap again within 3 s. The next
+  task moves up straight away and the sheet is updated in the background; if
+  that fails, the task comes back with an error. (There's no undo in the app
+  on purpose; to undo, edit the sheet.) If a focus session is running on that
+  task, it ends and its time is logged.
 - **Start focus** — pick a task, total length, work length (default 40) and
   break length (default 20). It runs work → break → work … until the total is
   used; the last block is cut short if needed. Pause pushes the end time back.
@@ -182,11 +197,15 @@ It uses the same Apps Script, sheet and token. No other services, no Play Store.
   - **Pause / Resume**
   - **Done** — tap once (it turns into **Sure?**), tap again within 4 s.
     Ends the session (logged to `Sessions`) and marks the task done.
-- **No session running:** this week's progress, the first pending task, the
-  next one, and **Done** for the shown task. Tap the widget to open the app
-  and start a focus session there (there's no Skip on the widget on purpose).
+- **No session running:** NOW (or NOW · CARRIED OVER), the current task with
+  its category and day, and **Next:** the task after it, plus **Done**. Same
+  order as the app. Tap the widget to open the app and start a focus session
+  there (there's no Skip on the widget on purpose).
+- **Done on the widget** shows the next task immediately, then saves; if saving
+  fails the task comes back with a short message.
 - The countdowns tick on their own. The task list refreshes every 30 minutes,
-  whenever you open the app, and after Done.
+  whenever you open the app, and whenever a task is marked done (on the widget
+  or in the app).
 
 ### Building the APK
 Needs Node, Java 21 and the Android SDK (`ANDROID_HOME` pointing at it).
@@ -221,6 +240,6 @@ the app). Bump `versionCode` in `android/app/build.gradle` for each new APK you 
   both the URL and the token can read your current week and mark tasks done
   or add session rows — nothing more. Keep it private; rotate if needed.
 - The Apps Script runs as you, so it can access the sheet. Only the fields
-  `id, task, category, week_start, status, done_at` of the visible tasks
+  `id, task, category, week_start, assigned_day, status, done_at` of the visible tasks
   are ever sent to the browser.
 - No analytics, no third-party scripts, no fonts from CDNs.

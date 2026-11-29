@@ -4,6 +4,9 @@
  * This script is bound to (or opens) your Google Sheet and is deployed as a
  * Web App. It is the ONLY thing the browser app talks to.
  *
+ * Tasks columns (found by header name, so order doesn't matter):
+ *   id | task | category | week_start | assigned_day | status | done_at
+ *
  * What the client is allowed to do (nothing else is exposed):
  *   GET  ?action=week     -> read this week's tasks (+ unfinished tasks from earlier weeks)
  *   POST {action:"done"}  -> mark one task as done (only sets status + done_at)
@@ -22,7 +25,7 @@
 const SPREADSHEET_ID = '';
 
 const TABS = {
-  Tasks: ['id', 'task', 'category', 'week_start', 'status', 'done_at'],
+  Tasks: ['id', 'task', 'category', 'week_start', 'assigned_day', 'status', 'done_at'],
   ParkingLot: ['id', 'title', 'category', 'notes'],
   Sessions: ['date', 'task_id', 'work_min', 'break_min', 'completed'],
 };
@@ -47,8 +50,11 @@ function setup() {
   });
   // week_start and done_at as plain text avoids timezone surprises.
   const tasks = ss.getSheetByName('Tasks');
-  const wsCol = headerIndex_(tasks).week_start;
-  if (wsCol !== undefined) tasks.getRange(1, wsCol + 1, tasks.getMaxRows(), 1).setNumberFormat('@'); // type 2026-11-30
+  // Date columns as plain text, so 30/11/2026 stays exactly as typed.
+  const tCols = headerIndex_(tasks);
+  ['week_start', 'assigned_day'].forEach(function (name) {
+    if (tCols[name] !== undefined) tasks.getRange(1, tCols[name] + 1, tasks.getMaxRows(), 1).setNumberFormat('@');
+  });
   const props = PropertiesService.getScriptProperties();
   if (!props.getProperty('TOKEN')) {
     props.setProperty('TOKEN', Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, ''));
@@ -222,6 +228,8 @@ function readTasks_(tz) {
       task: String(r[cols.task]).trim(),
       category: String(r[cols.category]).trim(),
       week_start: toDateStr_(r[cols.week_start], tz),
+      // Optional column: the day (Mon–Sat) the task is planned for, or ''.
+      assigned_day: cols.assigned_day === undefined ? '' : toDateStr_(r[cols.assigned_day], tz),
       status: String(r[cols.status]).trim().toLowerCase() === 'done' ? 'done' : 'pending',
       done_at: r[cols.done_at] instanceof Date
         ? Utilities.formatDate(r[cols.done_at], tz, "yyyy-MM-dd'T'HH:mm:ss")
@@ -232,7 +240,10 @@ function readTasks_(tz) {
 
 /** Only these fields ever leave the server. */
 function publicTask_(t) {
-  return { id: t.id, task: t.task, category: t.category, week_start: t.week_start, status: t.status, done_at: t.done_at };
+  return {
+    id: t.id, task: t.task, category: t.category, week_start: t.week_start,
+    assigned_day: t.assigned_day, status: t.status, done_at: t.done_at,
+  };
 }
 
 /**

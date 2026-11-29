@@ -41,7 +41,7 @@ final class Api {
                 .put("action", "done").put("id", taskId)
                 .put("tz", Store.tz(c)).put("token", Store.token(c));
         JSONObject res = check(request(Store.url(c), "POST", body.toString()));
-        markDoneInCache(c, taskId, res.optString("done_at", ""));
+        setCachedStatus(c, taskId, "done", res.optString("done_at", ""));
     }
 
     /** Queues a session row and tries to send everything queued. */
@@ -77,22 +77,23 @@ final class Api {
         }
     }
 
-    private static void markDoneInCache(Context c, String id, String doneAt) throws Exception {
+    /**
+     * Sets a task's status in the cached week (used to show Done instantly,
+     * and to undo that if saving fails). Rows are kept; done ones are skipped
+     * when the widget picks the current and next task.
+     */
+    static synchronized void setCachedStatus(Context c, String id, String status, String doneAt) {
         JSONObject w = Store.week(c);
         if (w == null) return;
         for (String key : new String[]{"tasks", "carryOver"}) {
             JSONArray a = w.optJSONArray(key);
             if (a == null) continue;
-            JSONArray kept = new JSONArray();
             for (int i = 0; i < a.length(); i++) {
-                JSONObject t = a.getJSONObject(i);
-                if (id.equals(t.optString("id"))) {
-                    t.put("status", "done").put("done_at", doneAt);
-                    if (key.equals("carryOver")) continue; // done carry-overs disappear
+                JSONObject t = a.optJSONObject(i);
+                if (t != null && id.equals(t.optString("id"))) {
+                    try { t.put("status", status).put("done_at", doneAt); } catch (Exception ignored) {}
                 }
-                kept.put(t);
             }
-            w.put(key, kept);
         }
         Store.setWeek(c, w);
     }

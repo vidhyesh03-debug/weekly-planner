@@ -51,16 +51,20 @@ public class ActionReceiver extends BroadcastReceiver {
                     TimerEngine.togglePause(c);
                 } else if (ACTION_DONE.equals(action)) {
                     Store.setDoneArmedAt(c, 0);
-                    WidgetProvider.setStatus(c, "Saving…");
                     String id = currentTaskId(c);
                     if (id != null) {
+                        // A session on this task ends here (its time is logged).
                         JSONObject t = Store.timer(c);
                         if (t != null && id.equals(t.optString("taskId"))) TimerEngine.stop(c);
+                        // Show it done right away, so the next task comes up immediately...
+                        Api.setCachedStatus(c, id, "done", "");
+                        WidgetProvider.setStatus(c, null);
+                        // ...then save it. If that fails, bring the task back.
                         try {
                             Api.markDone(c, id);
-                            WidgetProvider.setStatus(c, null);
                         } catch (Exception e) {
                             android.util.Log.w("PlannerApi", "Mark done failed", e);
+                            Api.setCachedStatus(c, id, "pending", "");
                             WidgetProvider.setStatus(c, "Couldn't save: " + e.getMessage());
                         }
                     }

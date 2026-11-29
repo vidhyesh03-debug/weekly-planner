@@ -4,14 +4,10 @@
  */
 (function () {
   const $ = (id) => document.getElementById(id);
-  const GROUP_KEY = 'planner.groupBy';
-  const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
-
-  let week = null; // { weekStart, tasks, carryOver }
+  let week = null; // { weekStart, tasks, carryOver } from the API
   // Set only inside the Android app (js/native-timer.js): the native timer and
   // home-screen widget, which handle alerts, notifications and session logging.
   const Native = window.NativePlanner || null;
-  let groupBy = localStorage.getItem(GROUP_KEY) || 'category';
 
   /* ================= Tasks ================= */
 
@@ -34,64 +30,114 @@
     }
   }
 
+  /** Today's date as YYYY-MM-DD in local time (same format as the API). */
+  function todayStr() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  const NO_DAY = '9999-99-99'; // sorts after every real date
+
+  /**
+   * The date a task is sorted by: its assigned_day. A task from an earlier
+   * week with no assigned_day uses that week's Monday, so it still rolls over
+   * to the top. A task of this week with no assigned_day goes to the end.
+   */
+  function sortKey(t) {
+    if (t.assigned_day) return t.assigned_day;
+    if (week && t.week_start && t.week_start < week.weekStart) return t.week_start;
+    return NO_DAY;
+  }
+
+  /** Pending from an earlier day (or an earlier week): rolled over into today. */
+  function isCarried(t) {
+    const k = sortKey(t);
+    return k !== NO_DAY && k < todayStr();
+  }
+
+  /**
+   * All pending tasks, earliest assigned_day first, blank last. Every task is
+   * equally important: ties keep the sheet's order (no ranking by category).
+   */
+  function pendingTasks() {
+    if (!week) return [];
+    const all = [...week.tasks, ...(week.carryOver || [])];
+    return all
+      .map((t, i) => ({ t, i }))
+      .filter(({ t }) => t.status !== 'done')
+      .sort((a, b) => (sortKey(a.t) < sortKey(b.t) ? -1 : sortKey(a.t) > sortKey(b.t) ? 1 : a.i - b.i))
+      .map(({ t }) => t);
+  }
+
   function render() {
     if (!week) return;
     $('weekLabel').textContent = weekLabel(week.weekStart);
     const done = week.tasks.filter((t) => t.status === 'done').length;
     $('progress').textContent = week.tasks.length ? `${done} of ${week.tasks.length} done` : '';
 
+    const pending = pendingTasks();
+    renderNow(pending[0], pending[1]);
+
+    // The full list: Today (incl. carried over) · Later this week · No day yet · Done
+    const today = todayStr();
     const list = $('taskList');
     list.innerHTML = '';
-    if (!week.tasks.length) list.innerHTML = '<p class="empty">No tasks for this week yet.</p>';
-    else if (groupBy === 'category') renderByCategory(list, week.tasks);
-    else renderByDay(list, week.tasks);
-
-    const carry = week.carryOver || [];
-    $('carrySection').hidden = !carry.length;
-    $('carryList').innerHTML = '';
-    carry.forEach((t) => $('carryList').appendChild(taskRow(t, 'from week of ' + shortDate(t.week_start))));
-
-    document.querySelectorAll('.seg button').forEach((b) =>
-      b.setAttribute('aria-selected', String(b.dataset.group === groupBy)));
+    const sections = [
+      ['Today', pending.filter((t) => sortKey(t) <= today)],
+      ['Later this week', pending.filter((t) => sortKey(t) > today && sortKey(t) !== NO_DAY)],
+      ['No day yet', pending.filter((t) => sortKey(t) === NO_DAY)],
+    ];
+    if (!week.tasks.length && !pending.length) list.innerHTML = '<p class="empty">No tasks for this week yet.</p>';
+    sections.forEach(([name, items]) => {
+      if (!items.length) return;
+      list.appendChild(heading(name));
+      items.forEach((t) => list.appendChild(taskRow(t, pending[0] && t.id === pending[0].id)));
+    });
+    const doneTasks = week.tasks.filter((t) => t.status === 'done')
+      .sort((a, b) => (a.done_at < b.done_at ? 1 : -1));
+    if (doneTasks.length) {
+      const sec = document.createElement('div');
+      sec.className = 'done-section';
+      sec.appendChild(heading('Done this week'));
+      doneTasks.forEach((t) => sec.appendChild(taskRow(t, false)));
+      list.appendChild(sec);
+    }
     fillTaskSelect();
   }
 
-  function renderByCategory(list, tasks) {
-    const groups = {};
-    tasks.forEach((t) => (groups[t.category || 'Other'] ||= []).push(t));
-    Object.keys(groups).sort().forEach((cat) => {
-      list.appendChild(heading(cat));
-      // pending first, done at the bottom of each group
-      groups[cat].sort((a, b) => (a.status === 'done') - (b.status === 'done'))
-        .forEach((t) => list.appendChild(taskRow(t)));
-    });
+  /** The big "Now" card with the next task under it. */
+  function renderNow(current, next) {
+    $('nowCard').hidden = !week;
+    const btn = $('nowDone');
+    resetDoneBtn(btn);
+    if (!current) {
+      $('nowLabel').textContent = 'Now';
+      $('nowTask').textContent = week.tasks.length ? 'All done for this week' : 'No tasks this week';
+      $('nowMeta').textContent = '';
+      btn.hidden = true;
+      $('nextRow').hidden = true;
+      return;
+    }
+    $('nowLabel').textContent = isCarried(current) ? 'Now · carried over' : 'Now';
+    $('nowCard').classList.toggle('carried', isCarried(current));
+    $('nowTask').textContent = current.task;
+    $('nowMeta').textContent = metaText(current);
+    btn.hidden = false;
+    btn.onclick = () => onDone(current, btn);
+    $('nextRow').hidden = !next;
+    if (next) $('nextTask').textContent = next.task + (next.assigned_day ? ' · ' + dayLabel(next.assigned_day) : '');
   }
 
-  /**
-   * The sheet has no "day" column, so the day view shows open tasks first,
-   * then Monday..Sunday with the tasks completed on each day.
-   */
-  function renderByDay(list, tasks) {
-    const open = tasks.filter((t) => t.status !== 'done');
-    list.appendChild(heading('Open'));
-    if (!open.length) list.insertAdjacentHTML('beforeend', '<p class="empty">All done 🎉</p>');
-    open.forEach((t) => list.appendChild(taskRow(t, t.category)));
-
-    const byDay = DAYS.map(() => []);
-    tasks.filter((t) => t.status === 'done').forEach((t) => {
-      // Days since this week's Monday; done earlier/later/unknown -> clamp into Mon..Sun
-      const d = t.done_at ? new Date(t.done_at.slice(0, 10) + 'T00:00') : null;
-      let idx = d && !isNaN(d) ? Math.round((d - addDays(week.weekStart, 0)) / 86400000) : 6;
-      idx = Math.max(0, Math.min(6, idx));
-      byDay[idx].push(t);
-    });
-    const today = (new Date().getDay() + 6) % 7;
-    DAYS.forEach((name, i) => {
-      if (!byDay[i].length && i > today) return; // hide empty future days
-      list.appendChild(heading(name + ' · ' + shortDate(addDays(week.weekStart, i))));
-      if (!byDay[i].length) list.insertAdjacentHTML('beforeend', '<p class="empty">—</p>');
-      byDay[i].forEach((t) => list.appendChild(taskRow(t, t.category)));
-    });
+  /** "Health · Tue 1 Dec" or "Health · carried over from Mon 30 Nov". */
+  function metaText(t) {
+    const parts = [];
+    if (t.category) parts.push(t.category);
+    if (t.status !== 'done') {
+      const k = sortKey(t);
+      if (isCarried(t)) parts.push('carried over from ' + dayLabel(k));
+      else if (t.assigned_day) parts.push(dayLabel(t.assigned_day));
+    }
+    return parts.join(' · ');
   }
 
   function heading(text) {
@@ -101,12 +147,14 @@
   }
 
   /** One task row with a single Done button (tap twice to confirm). */
-  function taskRow(t, meta) {
+  function taskRow(t, isCurrent) {
     const row = document.createElement('div');
-    row.className = 'task' + (t.status === 'done' ? ' done' : '');
+    row.className = 'task' + (t.status === 'done' ? ' done' : '') + (isCurrent ? ' current' : '') +
+      (t.status !== 'done' && isCarried(t) ? ' carried' : '');
     const title = document.createElement('div');
     title.className = 'title';
     title.textContent = t.task;
+    const meta = metaText(t);
     if (meta) {
       const m = document.createElement('span');
       m.className = 'meta';
@@ -130,36 +178,43 @@
     return row;
   }
 
-  /** There is no undo from the app, so the first tap only arms the button. */
+  function resetDoneBtn(btn) {
+    btn.classList.remove('confirm');
+    btn.disabled = false;
+    btn.textContent = 'Done';
+  }
+
+  /**
+   * There is no undo from the app, so the first tap only arms the button
+   * ("Sure?"). The second tap marks it done straight away on screen — the next
+   * task moves up immediately — and saves to the sheet in the background.
+   * If saving fails, the task comes back and an error is shown.
+   */
   async function onDone(t, btn) {
     if (!btn.classList.contains('confirm')) {
       btn.classList.add('confirm');
       btn.textContent = 'Sure?';
-      setTimeout(() => { if (btn.isConnected && !btn.disabled) { btn.classList.remove('confirm'); btn.textContent = 'Done'; } }, 3000);
+      setTimeout(() => { if (btn.isConnected && !btn.disabled && btn.textContent === 'Sure?') resetDoneBtn(btn); }, 3000);
       return;
     }
     btn.disabled = true;
-    btn.textContent = '…';
+    // A focus session on this task ends here (its time is logged).
+    const v = Timer.view();
+    if (v && v.taskId === t.id) Timer.stop();
+    t.status = 'done';
+    t.done_at = new Date().toISOString();
+    render();
+    if (Native) Native.setWeek(week);
     try {
       const res = await Api.markDone(t.id);
-      t.status = 'done';
-      t.done_at = res.done_at || new Date().toISOString();
-      // a finished carry-over task simply disappears from the carry list
-      if (week.carryOver) week.carryOver = week.carryOver.filter((c) => c.status !== 'done');
-      if (Native) Native.setWeek(week);
-      render();
+      if (res.done_at) t.done_at = res.done_at;
     } catch (err) {
-      btn.disabled = false;
-      btn.classList.remove('confirm');
-      btn.textContent = 'Done';
+      t.status = 'pending';
+      t.done_at = '';
+      render();
+      if (Native) Native.setWeek(week);
       toast('Could not mark done: ' + err.message);
     }
-  }
-
-  /** Pending tasks in display order (this week, then carry-over). */
-  function pendingTasks() {
-    if (!week) return [];
-    return [...week.tasks, ...(week.carryOver || [])].filter((t) => t.status !== 'done');
   }
 
   /* ================= Focus (Pomodoro) ================= */
@@ -184,6 +239,8 @@
     if (saved.work) $('fWork').value = saved.work;
     if (saved.brk !== undefined) $('fBreak').value = saved.brk;
     $('fWake').checked = !!saved.wake;
+    fillTaskSelect();
+    $('fTask').value = pendingTasks()[0].id; // default to the current task
     updatePreview();
     $('focusDialog').showModal();
   }
@@ -378,6 +435,10 @@
     if (typeof d === 'string') d = new Date(d + 'T00:00');
     return d.toLocaleDateString([], { day: 'numeric', month: 'short' });
   }
+  /** "Tue 1 Dec" */
+  function dayLabel(ymd) {
+    return new Date(ymd + 'T00:00').toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
+  }
   function weekLabel(ymd) {
     return shortDate(addDays(ymd, 0)) + ' – ' + shortDate(addDays(ymd, 6));
   }
@@ -415,12 +476,6 @@
     }
   });
 
-  document.querySelectorAll('.seg button').forEach((b) =>
-    b.addEventListener('click', () => {
-      groupBy = b.dataset.group;
-      localStorage.setItem(GROUP_KEY, groupBy);
-      render();
-    }));
 
   $('pauseBtn').addEventListener('click', () => (Timer.view()?.paused ? Timer.resume() : Timer.pause()));
   $('skipBtn').addEventListener('click', () => { unlockAudio(); Timer.skip(); });
@@ -437,6 +492,9 @@
   // Main 1-second loop. In a hidden tab the browser may slow this down;
   // the timer uses timestamps so it catches up on the next tick.
   setInterval(renderTimer, 1000);
+  // If the app stays open past midnight, yesterday's tasks roll over.
+  let lastDay = todayStr();
+  setInterval(() => { if (todayStr() !== lastDay) { lastDay = todayStr(); render(); } }, 60000);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
       if (Native) { Timer.sync(); loadWeek(); } // things may have changed via the widget

@@ -15,7 +15,11 @@ import org.json.JSONObject;
  * The home-screen widget.
  *
  * Running:  WORK · task · big countdown · "2:31:10 left" · Next: … · [Pause] [Done]
- * Idle:     THIS WEEK · first pending task · "Open the app to start focus" · Next: … · [Done]
+ * Idle:     NOW · current task · category · day · Next: … · [Done]
+ *
+ * "Current" and "next" follow the same order as the app: pending tasks by
+ * assigned_day, earliest first, blank last; anything from an earlier day is
+ * carried over (shown first, labelled).
  *
  * The countdowns are Android Chronometers, so they tick on their own without
  * the app waking up every second. The widget is redrawn only when something
@@ -67,18 +71,20 @@ public class WidgetProvider extends AppWidgetProvider {
 
         JSONObject s = Store.timer(c);
         if (!Store.configured(c)) {
-            idle(v, "SETUP", "Open the app and add your API in ⚙", "", false);
+            idle(v, "SETUP", "Open the app and add your API in ⚙", "", "", false);
         } else if (s != null) {
             running(c, v, s);
         } else {
             JSONObject first = pendingAt(c, 0, null);
             JSONObject next = pendingAt(c, 1, null);
             int[] counts = counts(c);
-            String label = counts[1] > 0 ? "THIS WEEK · " + counts[0] + " OF " + counts[1] + " DONE" : "THIS WEEK";
+            String progress = counts[1] > 0 ? counts[0] + " of " + counts[1] + " done" : "";
             if (first == null) {
-                idle(v, label, counts[1] > 0 ? "All done for this week" : "No tasks this week", "", false);
+                idle(v, "THIS WEEK", counts[1] > 0 ? "All done for this week" : "No tasks this week", progress, "", false);
             } else {
-                idle(v, label, first.optString("task"), next == null ? "" : "Next: " + next.optString("task"), true);
+                String label = isCarried(c, first) ? "NOW · CARRIED OVER" : "NOW";
+                idle(v, label, first.optString("task"), meta(c, first, progress),
+                        next == null ? "" : "Next: " + next.optString("task") + dayPart(next), true);
             }
         }
         if (status != null) v.setTextViewText(R.id.w_hint, status);
@@ -107,43 +113,105 @@ public class WidgetProvider extends AppWidgetProvider {
         v.setTextColor(R.id.w_clock, c.getColor(isBreak || paused ? R.color.planner_muted : R.color.planner_accent));
 
         JSONObject next = pendingAt(c, 0, s.optString("taskId"));
-        v.setTextViewText(R.id.w_next, next == null ? "" : "Next: " + next.optString("task"));
+        v.setTextViewText(R.id.w_next, next == null ? "" : "Next: " + next.optString("task") + dayPart(next));
         v.setViewVisibility(R.id.w_pause, View.VISIBLE);
         v.setViewVisibility(R.id.w_done, View.VISIBLE);
         v.setTextViewText(R.id.w_pause, paused ? "Resume" : "Pause");
     }
 
-    private static void idle(RemoteViews v, String label, String title, String next, boolean showDone) {
+    private static void idle(RemoteViews v, String label, String title, String hint, String next, boolean showDone) {
         v.setTextViewText(R.id.w_phase, label);
         v.setTextViewText(R.id.w_task, title);
         v.setViewVisibility(R.id.w_clock, View.GONE);
         v.setViewVisibility(R.id.w_total, View.GONE);
         v.setViewVisibility(R.id.w_hint, View.VISIBLE);
-        v.setTextViewText(R.id.w_hint, showDone ? "Tap to open · start focus in the app" : "");
+        v.setTextViewText(R.id.w_hint, hint);
         v.setTextViewText(R.id.w_next, next);
         v.setViewVisibility(R.id.w_pause, View.GONE);
         v.setViewVisibility(R.id.w_done, showDone ? View.VISIBLE : View.GONE);
     }
 
+    private static final String NO_DAY = "9999-99-99"; // sorts after every real date
+
     /**
-     * The index-th pending task, in the same order as the app (this week's
-     * tasks, then carry-over), skipping excludeId.
+     * Sort date, same rule as js/app.js: assigned_day; for a task from an
+     * earlier week with no day, that week's Monday; otherwise last.
      */
-    static JSONObject pendingAt(Context c, int index, String excludeId) {
+    private static String sortKey(JSONObject t, String weekStart) {
+        String ad = t.optString("assigned_day", "");
+        if (!ad.isEmpty()) return ad;
+        String ws = t.optString("week_start", "");
+        if (!ws.isEmpty() && ws.compareTo(weekStart) < 0) return ws;
+        return NO_DAY;
+    }
+
+    private static String today() {
+        return new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(new java.util.Date());
+    }
+
+    /** Still pending from an earlier day or week: rolled over into today. */
+    static boolean isCarried(Context c, JSONObject t) {
         JSONObject w = Store.week(c);
-        if (w == null) return null;
-        int n = 0;
+        String k = sortKey(t, w == null ? "" : w.optString("weekStart"));
+        return !NO_DAY.equals(k) && k.compareTo(today()) < 0;
+    }
+
+    /** All pending tasks, earliest assigned_day first, blank last, ties in sheet order. */
+    static java.util.List<JSONObject> sortedPending(Context c) {
+        java.util.List<JSONObject> out = new java.util.ArrayList<>();
+        JSONObject w = Store.week(c);
+        if (w == null) return out;
+        final String weekStart = w.optString("weekStart");
         for (String key : new String[]{"tasks", "carryOver"}) {
             JSONArray a = w.optJSONArray(key);
             if (a == null) continue;
             for (int i = 0; i < a.length(); i++) {
                 JSONObject t = a.optJSONObject(i);
-                if (t == null || "done".equals(t.optString("status"))) continue;
-                if (excludeId != null && excludeId.equals(t.optString("id"))) continue;
-                if (n++ == index) return t;
+                if (t != null && !"done".equals(t.optString("status"))) out.add(t);
             }
         }
+        // List.sort is stable, so equal dates keep the sheet's order.
+        out.sort((x, y) -> sortKey(x, weekStart).compareTo(sortKey(y, weekStart)));
+        return out;
+    }
+
+    /** The index-th task in that order, skipping excludeId. */
+    static JSONObject pendingAt(Context c, int index, String excludeId) {
+        int n = 0;
+        for (JSONObject t : sortedPending(c)) {
+            if (excludeId != null && excludeId.equals(t.optString("id"))) continue;
+            if (n++ == index) return t;
+        }
         return null;
+    }
+
+    /** " · Tue 1 Dec" for a task with an assigned day, else "". */
+    private static String dayPart(JSONObject t) {
+        String d = t.optString("assigned_day", "");
+        return d.isEmpty() ? "" : " · " + dayLabel(d);
+    }
+
+    private static String dayLabel(String ymd) {
+        try {
+            java.util.Date d = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).parse(ymd);
+            return new java.text.SimpleDateFormat("EEE d MMM", java.util.Locale.getDefault()).format(d);
+        } catch (Exception e) {
+            return ymd;
+        }
+    }
+
+    /** "Health · carried over from Fri 27 Nov · 1 of 9 done" */
+    private static String meta(Context c, JSONObject t, String progress) {
+        StringBuilder b = new StringBuilder();
+        String cat = t.optString("category", "");
+        if (!cat.isEmpty()) b.append(cat);
+        JSONObject w = Store.week(c);
+        String k = sortKey(t, w == null ? "" : w.optString("weekStart"));
+        String ad = t.optString("assigned_day", "");
+        String day = isCarried(c, t) ? "carried over from " + dayLabel(k) : ad.isEmpty() ? "" : dayLabel(ad);
+        if (!day.isEmpty()) b.append(b.length() > 0 ? " · " : "").append(day);
+        if (!progress.isEmpty()) b.append(b.length() > 0 ? " · " : "").append(progress);
+        return b.toString();
     }
 
     /** {done, total} for this week's tasks (carry-over not counted). */

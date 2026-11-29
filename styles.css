@@ -41,17 +41,25 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .ghost:hover { border-color: var(--muted); }
 .danger { color: #e08a8a; }
 .icon { width: 44px; padding: 0; font-size: 1.1rem; }
-.wide { width: 100%; margin: 20px 0 8px; }
+.wide { width: 100%; margin: 14px 0 8px; }
 .row { display: flex; gap: 8px; flex-wrap: wrap; }
 .row.end { justify-content: flex-end; margin-top: 16px; }
 
 .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 .top-actions { display: flex; gap: 6px; }
 
-/* Segmented control for Category / Day grouping */
-.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin: 12px 0 4px; }
-.seg button { border: 0; border-radius: 0; min-height: 36px; padding: 6px 14px; color: var(--muted); font-size: 0.85rem; }
-.seg button[aria-selected="true"] { color: var(--text); background: var(--surface); }
+/* "Now" card: the one task to do now, with the next one under it */
+.now-card {
+  margin-top: 20px; padding: 22px 20px 16px; border-radius: var(--radius);
+  background: var(--surface); border: 1px solid var(--line);
+}
+.now-label { font-size: 0.75rem; color: var(--accent); text-transform: uppercase; letter-spacing: 0.1em; font-weight: 600; }
+.now-card.carried .now-label { color: var(--muted); }
+.now-task { font-size: 1.6rem; font-weight: 600; line-height: 1.25; margin: 8px 0 4px; word-break: break-word; }
+.now-done { margin: 18px 0 14px; }
+.now-done.confirm { filter: brightness(1.15); }
+.next-row { border-top: 1px solid var(--line); padding-top: 12px; color: var(--muted); font-size: 0.95rem; }
+.next-label { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.1em; margin-right: 8px; }
 
 #status { min-height: 1.2em; margin-top: 8px; }
 
@@ -68,9 +76,13 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .task .tick { min-width: 84px; text-align: center; color: var(--accent); }
 .empty { color: var(--muted); padding: 14px 0; }
 
-/* Carry-over section is muted on purpose */
-.carry { opacity: 0.6; margin-top: 12px; }
-.carry:hover, .carry:focus-within { opacity: 0.85; }
+/* The current task in the list gets an accent edge */
+.task.current { box-shadow: inset 3px 0 0 var(--accent); padding-left: 12px; }
+/* Carried over from an earlier day: still in Today, but muted */
+.task.carried .title { color: #b9b9be; }
+.task.carried .meta { color: #8a7f6a; }
+/* Done this week: quiet, at the bottom */
+.done-section { opacity: 0.6; }
 
 /* Running timer card */
 .timer-card {
