@@ -71,7 +71,7 @@ edit → Version: New version*. Otherwise the old code keeps running.
 `Tasks` columns: `id | task | category | week_start | status | done_at`
 
 - `id` — anything unique (`t1`, `t2`, …).
-- `week_start` — the **Monday** of that week as `YYYY-MM-DD` (e.g. `2026-11-30`).
+- `week_start` — the **Monday** of that week, as `2026-11-30` or day-first `30/11/2026`.
   `setup()` formats this column as plain text so Sheets won't convert it.
 - `status` — `pending` (or blank). The app sets `done`.
 - `done_at` — leave blank; the app fills it.

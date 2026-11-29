@@ -235,13 +235,19 @@ function publicTask_(t) {
   return { id: t.id, task: t.task, category: t.category, week_start: t.week_start, status: t.status, done_at: t.done_at };
 }
 
-/** Accepts a Date cell or a typed string; returns 'YYYY-MM-DD' or ''. */
+/**
+ * Accepts a Date cell or a typed string; returns 'YYYY-MM-DD' or ''.
+ * Typed formats: 2026-11-30 (year first) or 30/11/2026, 30-11-2026, 30.11.2026 (day first).
+ */
 function toDateStr_(v, tz) {
   if (v instanceof Date) return Utilities.formatDate(v, tz, 'yyyy-MM-dd');
   const s = String(v).trim();
-  const m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
-  if (!m) return '';
-  return m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2);
+  const pad = function (n) { return ('0' + n).slice(-2); };
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) return m[1] + '-' + pad(m[2]) + '-' + pad(m[3]);
+  m = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/);
+  if (m) return m[3] + '-' + pad(m[2]) + '-' + pad(m[1]);
+  return '';
 }
 
 /** Monday of the week containing `date`, in timezone `tz`, as 'YYYY-MM-DD'. */
