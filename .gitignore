@@ -1,3 +1,14 @@
 # clasp project link (script ID) — local only
 .clasp.json
 apps-script/.clasp.json
+
+# Build output
+node_modules/
+www/
+android/app/build/
+android/build/
+android/.gradle/
+android/local.properties
+*.apk
+*.keystore
+android/build-log.txt

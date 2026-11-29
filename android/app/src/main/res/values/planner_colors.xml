@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Same palette as styles.css -->
+<resources>
+    <color name="planner_bg">#0B0B0C</color>
+    <color name="planner_surface">#151517</color>
+    <color name="planner_line">#2A2A2E</color>
+    <color name="planner_text">#ECECEC</color>
+    <color name="planner_muted">#8A8A90</color>
+    <color name="planner_accent">#7FD6A8</color>
+</resources>

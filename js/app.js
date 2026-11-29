@@ -8,6 +8,9 @@
   const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
   let week = null; // { weekStart, tasks, carryOver }
+  // Set only inside the Android app (js/native-timer.js): the native timer and
+  // home-screen widget, which handle alerts, notifications and session logging.
+  const Native = window.NativePlanner || null;
   let groupBy = localStorage.getItem(GROUP_KEY) || 'category';
 
   /* ================= Tasks ================= */
@@ -24,6 +27,7 @@
       week = res.data;
       setStatus(res.cached ? 'Offline — showing last saved copy. (' + res.error.message + ')' : '');
       render();
+      if (Native && !res.cached) Native.setWeek(week); // keep the widget in step
       Api.flushOutbox(); // good moment to retry any unsent sessions
     } catch (err) {
       setStatus(err.message);
@@ -142,6 +146,7 @@
       t.done_at = res.done_at || new Date().toISOString();
       // a finished carry-over task simply disappears from the carry list
       if (week.carryOver) week.carryOver = week.carryOver.filter((c) => c.status !== 'done');
+      if (Native) Native.setWeek(week);
       render();
     } catch (err) {
       btn.disabled = false;
@@ -240,6 +245,7 @@
   }
 
   Timer.on('switch', ({ phase, first }) => {
+    if (Native) return; // the Android app plays its own chime + notification
     const v = Timer.view();
     if (!first) chime(phase);
     notify(
@@ -250,10 +256,15 @@
   });
 
   Timer.on('finish', (summary) => {
-    chime('done');
-    notify('Session finished', `${summary.taskTitle} · ${summary.work_min} min worked`, true, false);
     releaseWakeLock();
     document.title = 'Week';
+    if (!summary) return;
+    if (summary.loggedNatively) { // Android: already chimed, notified and logged
+      if (summary.work_min >= 1) toast(`Logged ${summary.work_min} min on “${summary.taskTitle}”`);
+      return;
+    }
+    chime('done');
+    notify('Session finished', `${summary.taskTitle} · ${summary.work_min} min worked`, true, false);
     if (summary.work_min >= 1) {
       const { taskTitle, ...row } = summary;
       Api.logSession(row)
@@ -378,6 +389,10 @@
   $('focusBtn').addEventListener('click', openFocus);
   ['fTotal', 'fWork', 'fBreak'].forEach((id) => $(id).addEventListener('input', updatePreview));
 
+  // Cancel buttons are type="button", so Enter in a field submits Save/Start.
+  document.querySelectorAll('[data-close]').forEach((b) =>
+    b.addEventListener('click', () => b.closest('dialog').close('cancel')));
+
   $('focusDialog').addEventListener('close', () => {
     if ($('focusDialog').returnValue === 'start') startFocus();
   });
@@ -391,6 +406,7 @@
     $('sMsg').textContent = 'Testing…';
     try {
       await Api.call('GET', { action: 'ping' });
+      if (Native) Native.setConfig({ url, token });
       $('settingsDialog').close();
       loadWeek();
     } catch (err) {
@@ -423,13 +439,18 @@
   setInterval(renderTimer, 1000);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
+      if (Native) { Timer.sync(); loadWeek(); } // things may have changed via the widget
       renderTimer();
       if (Timer.isRunning() && JSON.parse(localStorage.getItem('planner.focusPrefs') || '{}').wake) requestWakeLock();
     }
   });
   window.addEventListener('online', () => Api.flushOutbox());
 
-  if ('serviceWorker' in navigator) {
+  if (Native) {
+    $('pipBtn').hidden = true; // the home-screen widget replaces the pop-out
+    Native.onWeekChanged(loadWeek);
+    if (Api.isConfigured()) Native.setConfig(Api.getConfig());
+  } else if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('sw.js').catch((err) => console.warn('SW failed', err));
   }
 

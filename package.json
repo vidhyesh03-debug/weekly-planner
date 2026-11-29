@@ -1,0 +1,18 @@
+{
+  "name": "weekly-planner",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Minimal weekly planner PWA + Android app with home-screen widget",
+  "scripts": {
+    "build:web": "node scripts/build-web.js",
+    "sync": "npm run build:web && npx cap sync android",
+    "apk": "npm run sync && cd android && gradlew.bat assembleDebug"
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/core": "^8.6.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.6.3"
+  }
+}

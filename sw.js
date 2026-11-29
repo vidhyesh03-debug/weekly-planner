@@ -5,13 +5,14 @@
  *  - Handles notification clicks (focus the app).
  * Bump VERSION whenever you change any file, so phones pick up the update.
  */
-const VERSION = 'v1';
+const VERSION = 'v2';
 const SHELL = [
   './',
   'index.html',
   'styles.css',
   'js/api.js',
   'js/timer.js',
+  'js/native-timer.js',
   'js/widget.js',
   'js/app.js',
   'manifest.webmanifest',

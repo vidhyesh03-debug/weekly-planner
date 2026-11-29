@@ -35,9 +35,12 @@ js/api.js              talks to Apps Script; caches the week; queues sessions of
 js/timer.js            Pomodoro engine (timestamp based, survives reloads)
 js/widget.js           desktop pop-out timer (Picture-in-Picture)
 js/app.js              UI wiring, sound, notifications, wake lock
+js/native-timer.js     Android app only: hands the timer to the native side
 sw.js                  service worker (offline shell + notification clicks)
 manifest.webmanifest   makes it installable
 apps-script/Code.gs    the backend — paste into Apps Script
+android/               Android app (Capacitor) + native timer and widget
+scripts/build-web.js   copies the site into www/ for the Android build
 ```
 
 ## Setup
@@ -124,7 +127,12 @@ When you change any app file, bump `VERSION` in `sw.js` so installed copies upda
   itself is always right because it's based on clock time. Keeping the
   pop-out open avoids this.
 
-### Android
+### Android — use the APK (recommended)
+The Android app (see **Android app** below) fixes the limits listed next: its
+timer runs natively, alerts fire on time with the app closed, the
+notification counts down live, and there's a home-screen widget.
+
+### Android — website / installed PWA only
 - **Install**: in Chrome, ⋮ → *Add to Home screen / Install app*. It then
   opens full-screen like an app.
 - **No floating widget.** Web apps can't draw over other apps on Android
@@ -150,6 +158,62 @@ When you change any app file, bump `VERSION` in `sw.js` so installed copies upda
 - Install via Safari → Share → *Add to Home Screen*. Notifications only work
   from the installed app (iOS 16.4+). The same background limits as Android
   apply, and are stricter.
+
+## Android app (APK with home-screen widget)
+
+The same web app wrapped with [Capacitor](https://capacitorjs.com), plus a
+small amount of native Java in `android/app/src/main/java/com/weeklyplanner/app/`:
+
+| File | What it does |
+|---|---|
+| `TimerEngine.java` | The Pomodoro engine (same rules as `js/timer.js`), run natively so it keeps going with the app closed. Sets an exact alarm at the end of every block. |
+| `AlarmReceiver.java` | Fires at each block end: switches work/break, chimes, updates widget + notification. Re-arms after a reboot. |
+| `Notifier.java` | The ongoing notification (live countdown, Pause/Resume) and the switch alerts (soft chime). |
+| `WidgetProvider.java` | The home-screen widget. |
+| `ActionReceiver.java` | Widget/notification buttons: Pause/Resume and Done. |
+| `Api.java` | Talks to the same Apps Script (read week, mark done, log session). |
+| `PlannerPlugin.java` | Bridge between the web UI and the native timer. |
+
+It uses the same Apps Script, sheet and token. No other services, no Play Store.
+
+### The widget (4×2, resizable)
+- **During a session:** WORK/BREAK, the task, a live countdown, time left in
+  the session, the next task, and two buttons:
+  - **Pause / Resume**
+  - **Done** — tap once (it turns into **Sure?**), tap again within 4 s.
+    Ends the session (logged to `Sessions`) and marks the task done.
+- **No session running:** this week's progress, the first pending task, the
+  next one, and **Done** for the shown task. Tap the widget to open the app
+  and start a focus session there (there's no Skip on the widget on purpose).
+- The countdowns tick on their own. The task list refreshes every 30 minutes,
+  whenever you open the app, and after Done.
+
+### Building the APK
+Needs Node, Java 21 and the Android SDK (`ANDROID_HOME` pointing at it).
+```powershell
+npm install
+npm run apk
+```
+The APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`.
+After changing any web file, run `npm run apk` again (it copies the site into
+the app). Bump `versionCode` in `android/app/build.gradle` for each new APK you install over an old one.
+
+### Installing it on the phone
+1. Copy `app-debug.apk` to the phone (USB, Drive, or a message to yourself).
+2. Open it. Android asks to allow installs from that app (Files / Drive) —
+   allow it once.
+3. Open **Week**, allow notifications, tap ⚙ and enter the URL and token.
+4. Long-press the home screen → **Widgets** → **Week** → drag it out.
+
+### Honest limits of the Android app
+- **Battery savers:** some phones (Xiaomi, Oppo, Vivo, OnePlus, Samsung's
+  "deep sleep") stop apps' alarms anyway. If alerts are late, set Week's
+  battery setting to **Unrestricted** (Settings → Apps → Week → Battery).
+- **Timer per device:** a session started on the phone runs on the phone; the
+  website on your PC has its own separate timer.
+- **Debug signing:** the APK is signed with this PC's debug key. Updates must
+  be built on the same PC (or with the same key), otherwise Android refuses to
+  install over the old app and you'd have to uninstall first.
 
 ## Privacy and security notes
 

@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Week</string>
+    <string name="title_activity_main">Week</string>
+    <string name="package_name">com.weeklyplanner.app</string>
+    <string name="custom_url_scheme">com.weeklyplanner.app</string>
+    <string name="widget_description">This week\'s tasks and the focus timer</string>
+</resources>

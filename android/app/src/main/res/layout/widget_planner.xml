@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/w_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg"
+    android:orientation="vertical"
+    android:padding="16dp">
+
+    <TextView
+        android:id="@+id/w_phase"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:letterSpacing="0.08"
+        android:singleLine="true"
+        android:text="THIS WEEK"
+        android:textColor="@color/planner_muted"
+        android:textSize="11sp" />
+
+    <TextView
+        android:id="@+id/w_task"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:ellipsize="end"
+        android:singleLine="true"
+        android:text="Loading…"
+        android:textColor="@color/planner_text"
+        android:textSize="16sp"
+        android:textStyle="bold" />
+
+    <Chronometer
+        android:id="@+id/w_clock"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:fontFamily="sans-serif-light"
+        android:textColor="@color/planner_accent"
+        android:textSize="40sp"
+        android:visibility="gone" />
+
+    <Chronometer
+        android:id="@+id/w_total"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:textColor="@color/planner_muted"
+        android:textSize="12sp"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/w_hint"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:singleLine="true"
+        android:ellipsize="end"
+        android:textColor="@color/planner_muted"
+        android:textSize="12sp" />
+
+    <TextView
+        android:id="@+id/w_next"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:ellipsize="end"
+        android:singleLine="true"
+        android:textColor="@color/planner_muted"
+        android:textSize="12sp" />
+
+    <!-- pushes the buttons to the bottom -->
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="end"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/w_pause"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/widget_btn"
+            android:minWidth="88dp"
+            android:paddingHorizontal="14dp"
+            android:text="Pause"
+            android:textAllCaps="false"
+            android:textColor="@color/planner_text"
+            android:textSize="14sp"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/w_done"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:background="@drawable/widget_btn"
+            android:minWidth="88dp"
+            android:paddingHorizontal="14dp"
+            android:text="Done"
+            android:textAllCaps="false"
+            android:textColor="@color/planner_text"
+            android:textSize="14sp" />
+    </LinearLayout>
+</LinearLayout>
