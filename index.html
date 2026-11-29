@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0b0c">
+  <meta name="color-scheme" content="dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Week</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="wrap">
+    <!-- Header: week range + view toggle + settings -->
+    <header class="top">
+      <div>
+        <h1 id="weekLabel">This week</h1>
+        <p class="muted small" id="progress"></p>
+      </div>
+      <div class="top-actions">
+        <button class="ghost icon" id="refreshBtn" title="Refresh" aria-label="Refresh">↻</button>
+        <button class="ghost icon" id="settingsBtn" title="Settings" aria-label="Settings">⚙</button>
+      </div>
+    </header>
+
+    <!-- Running timer (hidden when idle) -->
+    <section id="timerCard" class="timer-card" hidden>
+      <p class="muted small" id="tPhase">Work</p>
+      <p class="t-task" id="tTask"></p>
+      <p class="t-clock" id="tClock">40:00</p>
+      <p class="muted" id="tTotal"></p>
+      <div class="row">
+        <button class="ghost" id="pauseBtn">Pause</button>
+        <button class="ghost" id="skipBtn">Skip block</button>
+        <button class="ghost" id="pipBtn">Pop out</button>
+        <button class="ghost danger" id="stopBtn">Stop</button>
+      </div>
+    </section>
+
+    <!-- Start focus button (hidden while running) -->
+    <button class="primary wide" id="focusBtn">Start focus</button>
+
+    <div class="seg" role="tablist" aria-label="Group tasks by">
+      <button role="tab" data-group="category" aria-selected="true">Category</button>
+      <button role="tab" data-group="day" aria-selected="false">Day</button>
+    </div>
+
+    <p id="status" class="muted small" role="status"></p>
+
+    <!-- This week's tasks -->
+    <section id="taskList"></section>
+
+    <!-- Carry-over from earlier weeks (muted) -->
+    <section id="carrySection" class="carry" hidden>
+      <h2>Carried over</h2>
+      <div id="carryList"></div>
+    </section>
+  </main>
+
+  <!-- Focus setup dialog -->
+  <dialog id="focusDialog">
+    <form method="dialog" id="focusForm">
+      <h2>Focus session</h2>
+      <label>Task
+        <select id="fTask" required></select>
+      </label>
+      <div class="grid3">
+        <label>Total (min)<input id="fTotal" type="number" min="5" max="720" step="5" value="180" inputmode="numeric"></label>
+        <label>Work (min)<input id="fWork" type="number" min="1" max="240" value="40" inputmode="numeric"></label>
+        <label>Break (min)<input id="fBreak" type="number" min="0" max="120" value="20" inputmode="numeric"></label>
+      </div>
+      <p class="muted small" id="fPreview"></p>
+      <label class="check"><input type="checkbox" id="fWake"> Keep screen awake</label>
+      <div class="row end">
+        <button value="cancel" class="ghost" formnovalidate>Cancel</button>
+        <button value="start" class="primary">Start</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Settings dialog: API URL + token live only in this browser's localStorage -->
+  <dialog id="settingsDialog">
+    <form method="dialog" id="settingsForm">
+      <h2>Settings</h2>
+      <label>Apps Script URL
+        <input id="sUrl" type="url" placeholder="https://script.google.com/macros/s/…/exec" required>
+      </label>
+      <label>Token
+        <input id="sToken" type="password" autocomplete="off" required>
+      </label>
+      <p class="muted small">Stored only on this device. Never commit it to the repo.</p>
+      <p class="muted small" id="sMsg"></p>
+      <div class="row end">
+        <button value="cancel" class="ghost" formnovalidate>Cancel</button>
+        <button value="save" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="js/api.js"></script>
+  <script src="js/timer.js"></script>
+  <script src="js/widget.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
