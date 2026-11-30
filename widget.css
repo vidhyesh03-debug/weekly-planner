@@ -69,6 +69,7 @@ body.desk button, body.desk input, body.desk label { -webkit-app-region: no-drag
   display: grid; place-items: center; color: var(--muted);
 }
 .tool:hover { background: rgba(255, 255, 255, 0.07); color: var(--text); }
+.tool.has { color: var(--accent); }
 .tool svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
 
 /* ---------- Task ---------- */
@@ -180,3 +181,93 @@ body.desk button, body.desk input, body.desk label { -webkit-app-region: no-drag
 .desk-only { display: none; }
 body.desk .desk-only { display: block; }
 .s-actions { display: flex; gap: 8px; margin-top: 14px; }
+
+/* ---------- Session plan (a task split into timed steps) ---------- */
+.card.planning > :not(.plan) { display: none !important; }
+.plan { margin-top: 2px; }
+.plan .s-head { height: 26px; }
+body.desk .plan select, body.desk .plan ol, body.desk .plan form,
+body.desk .plan .p-presets, body.desk .plan .p-break { -webkit-app-region: no-drag; }
+
+.p-task { display: block; margin-top: 8px; font-size: 11px; color: var(--muted); }
+.plan select {
+  display: block; width: 100%; margin-top: 4px; height: 32px; padding: 0 8px;
+  font: inherit; font-size: 12.5px; color: var(--text);
+  background: rgba(0, 0, 0, 0.35); border: 1px solid var(--line); border-radius: 9px; outline: none;
+}
+.plan select:focus { border-color: var(--accent); }
+.plan select option { background: #1a1a1d; color: var(--text); }
+
+.steps { list-style: none; margin: 12px 0 0; padding: 0; max-height: 252px; overflow-y: auto; counter-reset: step; }
+.steps::-webkit-scrollbar { width: 6px; }
+.steps::-webkit-scrollbar-thumb { background: var(--track); border-radius: 3px; }
+.steps li {
+  display: flex; align-items: center; gap: 6px; height: 38px; padding: 0 2px;
+  border-bottom: 1px solid var(--line); counter-increment: step;
+}
+.steps li.drag { opacity: 0.35; }
+.steps li.over-top { box-shadow: inset 0 2px 0 var(--accent); }
+.steps li.over-bottom { box-shadow: inset 0 -2px 0 var(--accent); }
+.steps li.empty { justify-content: center; height: 52px; font-size: 12px; color: var(--faint); border: 1px dashed var(--line); border-radius: 10px; }
+.steps .grip { width: 12px; height: 22px; display: grid; place-items: center; color: var(--faint); cursor: grab; flex: none; touch-action: none; }
+.steps .grip:hover { color: var(--muted); }
+.steps .grip svg { width: 8px; height: 14px; fill: currentColor; }
+.steps .tick {
+  width: 18px; height: 18px; flex: none; padding: 0; border-radius: 50%;
+  border: 1.5px solid var(--faint); background: transparent; display: grid; place-items: center;
+}
+.steps .tick svg { width: 10px; height: 10px; fill: none; stroke: var(--accent-ink); stroke-width: 2; opacity: 0; }
+.steps li.done .tick { background: var(--accent); border-color: var(--accent); }
+.steps li.done .tick svg { opacity: 1; }
+.steps li.now .tick { border-color: var(--accent); }
+.steps .title {
+  flex: 1; min-width: 0; height: 28px; padding: 0 4px; border: 0; border-radius: 6px; outline: none;
+  background: transparent; font: inherit; font-size: 13px; color: var(--text);
+}
+.steps .title:focus { background: rgba(0, 0, 0, 0.35); }
+.steps li.done .title { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--faint); }
+.steps .x { width: 22px; height: 22px; opacity: 0; }
+.steps li:hover .x, .steps .x:focus { opacity: 1; }
+
+.p-min { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.p-min i { font-style: normal; font-size: 11px; color: var(--muted); }
+.p-min input {
+  width: 40px; height: 26px; padding: 0 4px; text-align: center;
+  font: inherit; font-size: 12.5px; font-variant-numeric: tabular-nums; color: var(--text);
+  background: rgba(0, 0, 0, 0.35); border: 1px solid var(--line); border-radius: 7px; outline: none;
+}
+.p-min input:focus, .p-add #pNew:focus { border-color: var(--accent); }
+.p-min input::-webkit-inner-spin-button, .p-min input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+
+.p-add { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
+.p-add #pNew {
+  flex: 1; min-width: 0; height: 32px; padding: 0 10px;
+  font: inherit; font-size: 13px; color: var(--text);
+  background: rgba(0, 0, 0, 0.35); border: 1px solid var(--line); border-radius: 9px; outline: none;
+}
+.p-add .add { width: 30px; height: 30px; background: var(--accent-dim); color: var(--accent); }
+.p-add .add:hover { background: var(--accent); color: var(--accent-ink); }
+
+.p-presets { display: flex; align-items: center; gap: 4px; margin-top: 8px; font-size: 11px; color: var(--muted); }
+.p-presets span { margin-right: auto; }
+.p-presets button {
+  height: 22px; min-width: 32px; padding: 0 6px; border-radius: 6px; font-size: 11px;
+  background: rgba(255, 255, 255, 0.04); border: 1px solid var(--line); color: var(--soft);
+}
+.p-presets button.on { border-color: var(--accent); color: var(--accent); }
+
+.p-break { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; font-size: 12px; color: var(--soft); }
+
+.p-sum {
+  margin-top: 12px; padding: 10px 12px; border-radius: 11px;
+  background: rgba(255, 255, 255, 0.035); border: 1px solid var(--line);
+  font-size: 12px; color: var(--muted); line-height: 1.5; font-variant-numeric: tabular-nums;
+}
+.p-sum b { color: var(--text); font-weight: 600; }
+.p-sum .p-strip { display: flex; gap: 3px; height: 5px; margin-top: 8px; }
+.p-sum .p-strip i { border-radius: 3px; background: var(--accent-dim); }
+.p-sum .p-strip i.br { background: var(--track); }
+.p-sum .p-strip i.done { background: var(--accent); }
+
+/* step segments on the card: width follows each step's minutes */
+.segments.steps-mode i { min-width: 4px; }

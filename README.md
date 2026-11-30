@@ -262,6 +262,30 @@ the same thing runs in two places:
   menu has Always on top, Open when I sign in, Move to top-right corner, Quit.
 - Chime and a Windows notification at each Focus/Rest switch and at the end.
 
+### Session plan (break a task into steps)
+The list icon in the header opens **Session plan**, for a task that needs
+several smaller steps:
+
+- Pick the task, then add steps. Each step has **its own focus time** (type
+  the minutes, or tap a quick length: 15 / 25 / 45 / 60), and there is one
+  **break between steps** setting (default 5 min, 0 = no breaks).
+- Rename a step or change its minutes in place, tick it off by hand, drag the
+  ⋮⋮ grip to reorder, × to remove. **Clear ticked** removes finished steps.
+- The summary shows the steps left, focus time + breaks, and when you'd finish
+  if you started now; the strip below shows each step as wide as its minutes.
+- **Start session** (or **Start plan** on the card) runs the unticked steps in
+  order: step 1 → break → step 2 → … The card shows **STEP 2 OF 4**, the step
+  as the headline with the task under it, one segment per step filling as you
+  go, time left in the plan, and **THEN** the step after. **Step done** ends a
+  step early (during a break the button is **Skip break**).
+- A step is ticked when its time runs out or you press Step done. When every
+  step is ticked the card says **ALL STEPS DONE** and Done is highlighted; the
+  task is only marked done in the sheet when you press Done.
+- The whole plan is logged as one row in Sessions (same columns as before).
+- Steps are saved on this computer only (in the widget's own storage), not in
+  the sheet, so they don't appear on the phone or another PC. Plans for tasks
+  that have left this week's list are cleared automatically.
+
 ### Building and installing (Windows)
 ```powershell
 cd desktop

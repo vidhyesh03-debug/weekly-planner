@@ -26,6 +26,9 @@
         <button class="tool" id="popBtn" title="Pop out (stays on top)" hidden>
           <svg viewBox="0 0 16 16"><path d="M9 2h5v5M14 2 8 8M12 10v3a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3"/></svg>
         </button>
+        <button class="tool" id="planBtn" title="Session plan: break a task into steps">
+          <svg viewBox="0 0 16 16"><path d="M6 4h7.5M6 8h7.5M6 12h7.5"/><path d="M2.3 4l.9.9 1.5-1.8M2.3 8l.9.9 1.5-1.8"/><circle cx="3.3" cy="12" r=".9"/></svg>
+        </button>
         <button class="tool" id="compactBtn" title="Compact / full">
           <svg viewBox="0 0 16 16"><path d="M3 6h10M3 10h10"/></svg>
         </button>
@@ -52,15 +55,46 @@
     </div>
     <div class="sub"><span id="subLeft"></span><span id="subRight"></span></div>
 
-    <div class="next" id="nextRow"><span class="k">NEXT</span><span id="next"></span></div>
+    <div class="next" id="nextRow"><span class="k" id="nextKey">NEXT</span><span id="next"></span></div>
 
     <div class="actions" id="actions">
       <button class="btn primary" id="startBtn">Start focus</button>
       <button class="btn" id="pauseBtn">Pause</button>
       <button class="btn" id="stopBtn">Stop</button>
+      <button class="btn primary" id="stepBtn">Step done</button>
       <button class="btn" id="doneBtn">Done</button>
     </div>
     <p class="status" id="status"></p>
+
+    <!-- Session plan: split a task into steps, each with its own focus time.
+         Kept on this computer only (localStorage), never sent to the sheet. -->
+    <section class="plan" id="plan" hidden>
+      <div class="s-head"><span>SESSION PLAN</span><button type="button" class="tool" id="closePlan" title="Close">
+        <svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div>
+      <label class="p-task">Task<select id="pTask"></select></label>
+      <ol class="steps" id="pSteps"></ol>
+      <form class="p-add" id="pAdd" autocomplete="off" novalidate>
+        <input id="pNew" placeholder="Add a step…" maxlength="120" spellcheck="false">
+        <span class="p-min"><input id="pNewMin" type="number" min="1" max="240" step="5" value="25" title="Focus minutes"><i>min</i></span>
+        <button type="submit" class="tool add" title="Add step">
+          <svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button>
+      </form>
+      <div class="p-presets" id="pPresets">
+        <span>Quick length</span>
+        <button type="button" data-min="15">15</button><button type="button" data-min="25">25</button>
+        <button type="button" data-min="45">45</button><button type="button" data-min="60">60</button>
+      </div>
+      <div class="p-break">
+        <span>Break between steps</span>
+        <span class="p-min"><input id="pBreak" type="number" min="0" max="60" step="1"><i>min</i></span>
+      </div>
+      <div class="p-sum" id="pSum"></div>
+      <div class="s-actions">
+        <button type="button" class="btn" id="pClear">Clear ticked</button>
+        <button type="button" class="btn primary" id="pStart">Start session</button>
+      </div>
+      <p class="status" id="pNote"></p>
+    </section>
 
     <!-- Settings (covers the card) -->
     <form class="settings" id="settings" hidden>
