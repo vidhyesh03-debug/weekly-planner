@@ -36,10 +36,12 @@ js/timer.js            Pomodoro engine (timestamp based, survives reloads)
 js/widget.js           desktop pop-out timer (Picture-in-Picture)
 js/app.js              UI wiring, sound, notifications, wake lock
 js/native-timer.js     Android app only: hands the timer to the native side
+widget.html            desk widget page (flip clock); widget.css + js/desk.js
 sw.js                  service worker (offline shell + notification clicks)
 manifest.webmanifest   makes it installable
 apps-script/Code.gs    the backend — paste into Apps Script
 android/               Android app (Capacitor) + native timer and widget
+desktop/               Windows app (Electron) wrapping widget.html
 scripts/build-web.js   copies the site into www/ for the Android build
 ```
 
@@ -191,21 +193,24 @@ small amount of native Java in `android/app/src/main/java/com/weeklyplanner/app/
 
 It uses the same Apps Script, sheet and token. No other services, no Play Store.
 
-### The widget (4×2, resizable)
-- **During a session:** WORK/BREAK, the task, a live countdown, time left in
-  the session, the next task, and two buttons:
-  - **Pause / Resume**
-  - **Done** — tap once (it turns into **Sure?**), tap again within 4 s.
-    Ends the session (logged to `Sessions`) and marks the task done.
-- **No session running:** NOW (or NOW · CARRIED OVER), the current task with
-  its category and day, and **Next:** the task after it, plus **Done**. Same
+### The widget (4×3, resizable)
+- **No session running:** NOW (or NOW · CARRIED OVER) and "1 OF 10 DONE" on
+  top, the current task in large type with its category and day, a week bar
+  with one segment per task (filled = done), then **NEXT** and **Done**. Same
   order as the app. Tap the widget to open the app and start a focus session
   there (there's no Skip on the widget on purpose).
+- **During a session:** FOCUS/BREAK and the time left in the session on top,
+  the task, a big countdown with the % of the current block, a progress bar
+  that moves every 30 seconds, the next task, and two buttons:
+  - **Pause / Resume**
+  - **Done**: tap once (it turns into **Sure?**), tap again within 4 s.
+    Ends the session (logged to `Sessions`) and marks the task done.
 - **Done on the widget** shows the next task immediately, then saves; if saving
   fails the task comes back with a short message.
-- The countdowns tick on their own. The task list refreshes every 30 minutes,
-  whenever you open the app, and whenever a task is marked done (on the widget
-  or in the app).
+- The countdowns tick on their own. The progress bar is redrawn every 30 s
+  only while a block is running, without waking the phone (it catches up when
+  the screen turns on). The task list refreshes every 30 minutes, whenever you
+  open the app, and whenever a task is marked done.
 
 ### Building the APK
 Needs Node, Java 21 and the Android SDK (`ANDROID_HOME` pointing at it).
@@ -233,6 +238,49 @@ the app). Bump `versionCode` in `android/app/build.gradle` for each new APK you 
 - **Debug signing:** the APK is signed with this PC's debug key. Updates must
   be built on the same PC (or with the same key), otherwise Android refuses to
   install over the old app and you'd have to uninstall first.
+
+## Windows widget (desk widget)
+
+A small always-on-top card for the desktop: the current task, a flip-clock
+Pomodoro with a Focus / Rest pill, a live progress bar, the next task, and
+**Start focus / Pause / Stop / Done**. It is one web page (`widget.html`,
+`widget.css`, `js/desk.js`, plus the shared `js/api.js` and `js/timer.js`), so
+the same thing runs in two places:
+
+| Where | How |
+|---|---|
+| **Windows app** (`desktop/`) | Frameless window, always on top, opens when you sign in, lives in the tray (no taskbar button). Drag it anywhere; it remembers the spot. |
+| **Any browser** | `https://vidhyesh03-debug.github.io/weekly-planner/widget.html`. Same widget; in Chrome/Edge the ⧉ button pops it out into a small window that stays on top. |
+
+- **Start focus** starts a session on the current task with your Total / Work /
+  Break lengths (⚙ settings; default 180 / 40 / 20, shared with the main app on
+  the same browser).
+- **Done** and **Stop** need a second tap (**Sure?**) within 3 s. Done ends the
+  session, logs it, marks the task done and shows the next one at once.
+- **≡** switches to a compact card (pill, task, clock, bar, buttons).
+- **–** hides it to the tray; click the tray icon to bring it back. The tray
+  menu has Always on top, Open when I sign in, Move to top-right corner, Quit.
+- Chime and a Windows notification at each Focus/Rest switch and at the end.
+
+### Building and installing (Windows)
+```powershell
+cd desktop
+npm install
+npm run dist
+```
+This writes `desktop/dist/Week-Widget-Setup.exe` (installs for your user only,
+no admin, adds the sign-in entry) and `desktop/dist/Week-Widget-Portable.exe`
+(runs without installing, good for trying it on another PC). `npm start` runs
+it from source for testing (with separate settings, never added to sign-in).
+On first start, open ⚙ and enter the Apps Script URL and token.
+
+### Honest notes (Windows)
+- The .exe files are not code-signed, so Windows SmartScreen says "Windows
+  protected your PC": click **More info → Run anyway**. Work laptops may block
+  unsigned apps completely; use the browser version there.
+- **Timer per device:** a session started on the widget runs on that PC.
+  Tasks, Done and Sessions are shared through the sheet.
+- It's an Electron app (about 100 MB on disk, roughly 100 to 150 MB of memory).
 
 ## Privacy and security notes
 

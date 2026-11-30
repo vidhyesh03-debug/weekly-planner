@@ -1,0 +1,40 @@
+{
+  "name": "week-widget",
+  "productName": "Week Widget",
+  "version": "1.0.0",
+  "description": "Always-on-top desk widget for the Weekly Planner",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "web": "node copy-web.js",
+    "start": "node copy-web.js && electron .",
+    "dist": "node copy-web.js && electron-builder --win nsis portable"
+  },
+  "build": {
+    "appId": "com.weeklyplanner.widget",
+    "productName": "Week Widget",
+    "files": [
+      "main.js",
+      "preload.js",
+      "web/**/*"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "artifactName": "Week-Widget-Setup.exe"
+    },
+    "portable": {
+      "artifactName": "Week-Widget-Portable.exe"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
+  }
+}
