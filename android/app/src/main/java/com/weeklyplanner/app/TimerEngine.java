@@ -184,6 +184,28 @@ final class TimerEngine {
         boolean exactOk = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms();
         if (exactOk) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
         else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi); // may be a little late
+        scheduleTick(c);
+    }
+
+    static final long TICK_MS = 30_000L;
+
+    /**
+     * Redraws the widget's progress bar every 30 s while a block is running.
+     * Non-waking (RTC): if the screen is off nobody is looking, so the phone
+     * is left asleep and the bar catches up when it wakes.
+     */
+    static void scheduleTick(Context c) {
+        AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+        PendingIntent pi = PendingIntent.getBroadcast(c, 2,
+                new Intent(c, AlarmReceiver.class).setAction(AlarmReceiver.ACTION_TICK),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        am.cancel(pi);
+        JSONObject s = Store.timer(c);
+        if (s == null || s.optBoolean("paused")) return;
+        long at = Math.min(System.currentTimeMillis() + TICK_MS, s.optLong("blockEnd"));
+        boolean exactOk = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms();
+        if (exactOk) am.setExact(AlarmManager.RTC, at, pi);
+        else am.set(AlarmManager.RTC, at, pi);
     }
 
     /** Current state for the web app: the stored timer, or null. */
