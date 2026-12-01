@@ -241,7 +241,7 @@ the app). Bump `versionCode` in `android/app/build.gradle` for each new APK you 
 
 ## Windows widget (dynamic island)
 
-A thin dark strip across the whole top of the screen, like a menu bar: what
+A thin, solid dark strip across the whole top of the screen, like a menu bar: what
 you're on (left), the time left in the block (middle), time left in the
 session and the week count (right), and a progress line along its bottom
 edge. It is one web page (`widget.html`, `widget.css`, `js/desk.js`, plus the
@@ -249,7 +249,7 @@ shared `js/api.js` and `js/timer.js`), so the same thing runs in two places:
 
 | Where | How |
 |---|---|
-| **Windows app** (`desktop/`) | Always on top, opens when you sign in, lives in the tray (no taskbar button). Windows reserves the strip's 30 px like it does for the taskbar, so maximised windows start just below it. When a full-screen app runs (video, slides, games) the island steps aside. |
+| **Windows app** (`desktop/`) | Always on top, opens when you sign in, lives in the tray (no taskbar button). Windows reserves the strip's 30 px like it does for the taskbar, so maximised windows start just below it. It stays on top of the desktop too (Show desktop / Win+D). When a real full-screen app runs (video, slides, games) the island steps aside. |
 | **Any browser** | `https://vidhyesh03-debug.github.io/weekly-planner/widget.html`. The same island at the top of the page. |
 
 **Opening it.** Rest the mouse on the time in the middle of the strip. It
@@ -272,9 +272,8 @@ Toolbar: **⤢** full-screen timer, **pin**, **⚙** settings, **–** hide to t
 - **Done** and **Stop** need a second press (**Sure?**) within 3 s. Done ends
   the session, logs it, and marks the task done in the sheet (an own task is
   just removed).
-- **Settings**: Apps Script URL and token, **Island background** (how dark;
-  default 62%), **Full screen background** (default 85%), Keep windows below
-  the strip, Always on top, Open when I sign in.
+- **Settings**: Apps Script URL and token, Keep windows below the strip,
+  Always on top, Open when I sign in.
 - Chime and a Windows notification at each Focus/Rest switch and at the end.
 
 ### Session plan (break a task into steps)
@@ -323,8 +322,8 @@ On first start, open ⚙ and enter the Apps Script URL and token.
   top 30 px uses the Windows app-bar API (via the `koffi` package); Windows
   gives the space back when the widget quits, hides or crashes. Turn it off
   with Settings → Keep windows below the strip if you'd rather it float.
-- At low background settings the open island can be hard to read over busy
-  windows; raise Island background in Settings.
+- The island is fully opaque (an earlier see-through version overlapped what
+  was behind it and was hard to read).
 
 ## Privacy and security notes
 

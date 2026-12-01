@@ -36,7 +36,7 @@
     'weekCount', 'weekList', 'ownList', 'ownForm', 'ownNew', 'label', 'headline', 'lengths', 'lWork', 'lBreak', 'lTotal',
     'startBtn', 'pauseBtn', 'stopBtn', 'stepBtn', 'doneBtn', 'status', 'clock', 'pbar', 'pbarFill', 'segments', 'subLeft',
     'subRight', 'thenRow', 'thenKey', 'then', 'planCount', 'pSteps', 'pAdd', 'pNew', 'pNewDur', 'pBreak', 'pSum', 'pClear',
-    'pStart', 'settings', 'sUrl', 'sToken', 'sAlpha', 'sAlphaV', 'sFull', 'sFullV', 'sTop', 'sLogin', 'sReserve', 'quitBtn', 'cancelSet',
+    'pStart', 'settings', 'sUrl', 'sToken', 'sTop', 'sLogin', 'sReserve', 'quitBtn', 'cancelSet',
     'full', 'fLabel', 'fExit', 'fTask', 'fHead', 'fClock', 'fBar', 'fBarFill', 'fSegments', 'fSub', 'fStart', 'fPause',
     'fStop', 'fStep', 'cLabel', 'cName', 'cStart', 'cPause', 'cStop', 'cStep', 'moreBtn']) el[id] = document.getElementById(id);
 
@@ -46,7 +46,7 @@
   /* ================= Stored preferences ================= */
 
   const PREFS_KEY = 'planner.focusPrefs'; // Focus / Break / Session, shared with the main app
-  const UI_KEY = 'planner.widgetUi';      // selected task, transparency, …
+  const UI_KEY = 'planner.widgetUi';      // selected task, step length, …
   const OWN_KEY = 'planner.ownTasks';     // your own tasks: [{ id, task }]
   const PLANS_KEY = 'planner.plans';      // { [taskId]: { brk, steps: [{ id, title, min, done }] } }
 
@@ -59,13 +59,6 @@
   }
   function uiPrefs() { return readJSON(UI_KEY, {}); }
   function setUiPrefs(p) { writeJSON(UI_KEY, { ...uiPrefs(), ...p }); }
-  const pct01 = (v, d) => (Number.isFinite(+v) && v !== null && v !== '' ? Math.min(100, Math.max(0, +v)) : d);
-  function stripAlpha() { return pct01(uiPrefs().alpha, 62); }   // semi see-through
-  function fullAlpha() { return pct01(uiPrefs().fullAlpha, 85); }
-  function applyLook(a = stripAlpha(), f = fullAlpha()) {
-    document.documentElement.style.setProperty('--alpha', a / 100);
-    document.documentElement.style.setProperty('--full-alpha', f / 100);
-  }
 
   /* ================= Durations: any time ================= */
 
@@ -496,6 +489,16 @@
   }
 
   let pinned = false, openTimer = 0, closeTimer = 0;
+  // After a deliberate click that changes the layout (the arrow, picking a
+  // task) the island may move away from under the mouse. Stay open until the
+  // mouse has come back in and left again (or you click elsewhere / Esc).
+  let hold = false;
+  function holdOpen() {
+    hold = true;
+    clearTimeout(closeTimer);
+    // still under the mouse once the layout has settled: back to normal
+    setTimeout(() => { if (el.island.matches(':hover')) hold = false; }, 450);
+  }
   const isOpen = () => document.body.classList.contains('open');
   const isFull = () => document.body.classList.contains('fullscreen');
 
@@ -511,6 +514,9 @@
   /** Show or hide the Task and Plan blocks either side of the timer. */
   function setWide(on) {
     if (document.body.classList.contains('wide') === on) return;
+    // keep the island at least as tall as it was, so the arrow stays under the mouse
+    el.sheet.style.minHeight = on ? el.sheet.offsetHeight + 'px' : '';
+    if (isOpen()) holdOpen();
     document.body.classList.add('widening'); // clip while the width animates
     document.body.classList.toggle('wide', on);
     el.moreBtn.title = on ? 'Hide Task and Plan' : 'Show Task and Plan';
@@ -524,6 +530,7 @@
     if (!isOpen()) return;
     if (!force && (pinned || busy())) return;
     setWide(false);
+    hold = false;
     pinned = false;
     el.pinBtn.classList.remove('on');
     closeMenu();
@@ -546,14 +553,15 @@
   });
   el.hot.addEventListener('mouseleave', () => { clearTimeout(openTimer); if (!isOpen()) capture(false); });
   el.strip.addEventListener('click', openIsland); // e.g. in a browser
-  el.island.addEventListener('mouseenter', () => { if (isOpen()) { clearTimeout(closeTimer); capture(true); } });
+  el.island.addEventListener('mouseenter', () => { if (isOpen()) { hold = false; clearTimeout(closeTimer); capture(true); } });
   // Fold away a moment after the mouse leaves (checked again when the time
   // comes, so moving back in, typing, or an open list keeps it open).
   el.island.addEventListener('mouseleave', () => {
     if (!isOpen()) return;
     capture(false); // clicks outside the island go to the apps underneath
     clearTimeout(closeTimer);
-    closeTimer = setTimeout(() => { if (!el.island.matches(':hover')) closeIsland(false); }, 650);
+    if (hold) return;
+    closeTimer = setTimeout(() => { if (!hold && !el.island.matches(':hover')) closeIsland(false); }, 650);
   });
   // You clicked into another app: fold away (unless kept open).
   window.addEventListener('blur', () => {
@@ -617,6 +625,7 @@
 
   function selectTask(id) {
     setUiPrefs({ selected: id });
+    holdOpen(); // the list hung below the island; the mouse may now be outside it
     closeMenu();
     render();
     renderPlan();
@@ -1063,8 +1072,6 @@
     const cfg = Api.getConfig();
     el.sUrl.value = cfg.url || '';
     el.sToken.value = cfg.token || '';
-    el.sAlpha.value = stripAlpha(); el.sFull.value = fullAlpha();
-    showLook();
     if (desk) {
       const s = await desk.getSettings();
       el.sTop.checked = s.alwaysOnTop;
@@ -1082,15 +1089,7 @@
     show(el.settings, false);
     show(el.cols, true);
     el.setBtn.classList.remove('on');
-    applyLook(); // undo an unsaved preview
   }
-  function showLook() {
-    el.sAlphaV.textContent = `${el.sAlpha.value}% dark · ${100 - el.sAlpha.value}% see-through`;
-    el.sFullV.textContent = `${el.sFull.value}% dark`;
-    applyLook(+el.sAlpha.value, +el.sFull.value);
-  }
-  el.sAlpha.addEventListener('input', showLook);
-  el.sFull.addEventListener('input', showLook);
   el.setBtn.addEventListener('click', () => (el.settings.hidden ? openSettings() : closeSettings()));
   el.cancelSet.addEventListener('click', closeSettings);
 
@@ -1098,7 +1097,6 @@
     e.preventDefault();
     const url = el.sUrl.value.trim(), token = el.sToken.value.trim();
     if (url && !/^https:\/\/|^http:\/\/localhost[:/]/.test(url)) return setStatus('The URL should start with https://');
-    setUiPrefs({ alpha: +el.sAlpha.value, fullAlpha: +el.sFull.value });
     const cfg = Api.getConfig();
     const changed = url !== cfg.url || token !== cfg.token;
     Api.setConfig({ url, token });
@@ -1156,7 +1154,6 @@
   setInterval(loadWeek, 5 * 60 * 1000);
   setInterval(() => { Timer.tick(); render(); renderPlanSummary(); }, 1000);
 
-  applyLook();
   Timer.tick();
   render();
   renderPlan();

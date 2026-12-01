@@ -88,7 +88,23 @@ function shellApi() {
       cbSize: 'uint32', hWnd: 'intptr', uCallbackMessage: 'uint32', uEdge: 'uint32', rc: RECT, lParam: 'intptr',
     });
     const call = koffi.load('shell32.dll').func('uintptr __stdcall SHAppBarMessage(uint32 msg, _Inout_ APPBARDATA *data)');
-    shell = { size: koffi.sizeof(ABD), call };
+    const user32 = koffi.load('user32.dll');
+    const foreground = user32.func('intptr __stdcall GetForegroundWindow()');
+    const className = user32.func('int __stdcall GetClassNameW(intptr hWnd, void *buf, int max)');
+    const isIconic = user32.func('bool __stdcall IsIconic(intptr hWnd)');
+    const isVisible = user32.func('bool __stdcall IsWindowVisible(intptr hWnd)');
+    const getRect = user32.func('bool __stdcall GetWindowRect(intptr hWnd, _Out_ AB_RECT *rect)');
+    /** The window in front: its handle, class, whether it shows, and its rectangle (physical px). */
+    const front = () => {
+      const h = foreground();
+      if (!h) return null;
+      const buf = Buffer.alloc(512);
+      const n = className(h, buf, 256);
+      const rect = {};
+      getRect(h, rect);
+      return { h, cls: n > 0 ? buf.toString('utf16le', 0, n * 2) : '', shown: isVisible(h) && !isIconic(h), rect };
+    };
+    shell = { size: koffi.sizeof(ABD), call, front };
   } catch (err) {
     console.error('App bar not available:', err.message);
     shell = false;
@@ -98,6 +114,33 @@ function shellApi() {
 
 let barOn = false;      // registered with Windows
 let hiddenForFullscreenApp = false;
+
+// The desktop (wallpaper and icons) is a window too; Windows calls it a
+// "full-screen app" when it's in front, and Show desktop can cover always-on-
+// top windows. The island must stay visible there.
+const DESKTOP_CLASSES = ['Progman', 'WorkerW', 'Shell_TrayWnd', 'Shell_SecondaryTrayWnd'];
+/**
+ * True only for a real full-screen app on our screen: the window in front is
+ * showing (not minimised), isn't the desktop or us, and covers the whole
+ * monitor. (Windows' own "full-screen app" message also fires for the desktop
+ * and for "minimise all", so it isn't trusted on its own.)
+ */
+function realFullscreenApp() {
+  if (!shellApi() || !win) return false;
+  const f = shell.front();
+  if (!f || !f.shown || DESKTOP_CLASSES.includes(f.cls)) return false;
+  if (f.h === Number(win.getNativeWindowHandle().readBigUInt64LE(0))) return false;
+  const m = screen.dipToScreenRect(null, display().bounds);
+  return f.rect.left <= m.x && f.rect.top <= m.y && f.rect.right >= m.x + m.width && f.rect.bottom >= m.y + m.height;
+}
+function bringToFront() {
+  if (!win || full) return;
+  if (hiddenForFullscreenApp) { hiddenForFullscreenApp = false; win.showInactive(); } // the full-screen app is gone
+  if (!win.isVisible()) return; // hidden on purpose (tray)
+  if (win.isMinimized()) win.restore();
+  if (readState().alwaysOnTop !== false) setOnTop(true);
+  win.moveTop();
+}
 function barData() {
   const pr = screen.dipToScreenRect(null, display().bounds); // physical pixels
   const h = Math.round(STRIP_HEIGHT * display().scaleFactor);
@@ -191,13 +234,17 @@ function start() {
     if (code === ABN_POSCHANGED && barOn) reserve(true);
     if (code === ABN_FULLSCREENAPP) {
       const fullApp = Number(lParam.readBigUInt64LE(0)) !== 0;
-      if (fullApp && win.isVisible() && !full) { hiddenForFullscreenApp = true; win.hide(); }
-      else if (!fullApp && hiddenForFullscreenApp) { hiddenForFullscreenApp = false; win.showInactive(); }
+      if (fullApp && realFullscreenApp()) {
+        if (win.isVisible() && !full) { hiddenForFullscreenApp = true; win.hide(); }
+      } else bringToFront(); // the desktop, "minimise all", or the full-screen app closed
     }
   });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 
   win.on('moved', pin);
+  // "Minimise all" / Show desktop minimise every window, the island included.
+  // A widget should never minimise: bring it straight back.
+  win.on('minimize', () => setTimeout(() => { if (win && win.isMinimized()) { win.restore(); bringToFront(); } }, 50));
   win.on('close', (e) => { // closing just hides it; Quit is in the tray
     if (!app.isQuitting) { e.preventDefault(); hideWidget(); }
   });
@@ -206,6 +253,18 @@ function start() {
   screen.on('display-metrics-changed', place);
   screen.on('display-added', place);
   screen.on('display-removed', place);
+
+  // Every second: back on top once a full-screen app has gone, or when the
+  // desktop comes to the front (Show desktop, Win+D, last window minimised).
+  let wasFront = '';
+  setInterval(() => {
+    if (!shellApi()) return;
+    if (hiddenForFullscreenApp) { if (!realFullscreenApp()) bringToFront(); return; }
+    const f = shell.front();
+    const key = f ? f.h + ':' + f.shown : '';
+    if (key !== wasFront && (!f || !f.shown || DESKTOP_CLASSES.includes(f.cls))) bringToFront();
+    wasFront = key;
+  }, 1000);
 
   makeTray();
 }
