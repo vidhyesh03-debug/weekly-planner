@@ -44,6 +44,8 @@ const ISLAND_HEIGHT = 600;
 const STRIP_HEIGHT = 30; // must match .strip in widget.css
 
 let win = null;
+/** The window exists and hasn't been destroyed (it is, once quitting). */
+const alive = () => !!win && !win.isDestroyed();
 let tray = null;
 let full = false;
 
@@ -114,6 +116,7 @@ function shellApi() {
 
 let barOn = false;      // registered with Windows
 let hiddenForFullscreenApp = false;
+let frontTimer = 0;
 
 // The desktop (wallpaper and icons) is a window too; Windows calls it a
 // "full-screen app" when it's in front, and Show desktop can cover always-on-
@@ -126,7 +129,7 @@ const DESKTOP_CLASSES = ['Progman', 'WorkerW', 'Shell_TrayWnd', 'Shell_Secondary
  * and for "minimise all", so it isn't trusted on its own.)
  */
 function realFullscreenApp() {
-  if (!shellApi() || !win) return false;
+  if (!shellApi() || !alive()) return false;
   const f = shell.front();
   if (!f || !f.shown || DESKTOP_CLASSES.includes(f.cls)) return false;
   if (f.h === Number(win.getNativeWindowHandle().readBigUInt64LE(0))) return false;
@@ -134,7 +137,7 @@ function realFullscreenApp() {
   return f.rect.left <= m.x && f.rect.top <= m.y && f.rect.right >= m.x + m.width && f.rect.bottom >= m.y + m.height;
 }
 function bringToFront() {
-  if (!win || full) return;
+  if (!alive() || full) return;
   if (hiddenForFullscreenApp) { hiddenForFullscreenApp = false; win.showInactive(); } // the full-screen app is gone
   if (!win.isVisible()) return; // hidden on purpose (tray)
   if (win.isMinimized()) win.restore();
@@ -152,7 +155,7 @@ function barData() {
 }
 /** Reserve (or give back) the strip's height at the top of the screen. */
 function reserve(on) {
-  if (!win || !shellApi()) return;
+  if (!alive() || !shellApi()) return;
   try {
     if (on) {
       const d = barData();
@@ -182,17 +185,18 @@ function islandBounds() {
 }
 /** Puts the window back where it belongs (top edge, or the whole screen). */
 function pin() {
-  if (!win) return;
+  if (!alive()) return;
   const want = full ? display().bounds : islandBounds();
   const b = win.getBounds();
   if (b.x !== want.x || b.y !== want.y || b.width !== want.width || b.height !== want.height) win.setBounds(want);
 }
 function place() {
-  if (!win) return;
+  if (!alive()) return;
   pin();
   if (barOn) reserve(true); // the screen changed: reserve again at the new size
 }
 function setOnTop(on) {
+  if (!alive()) return;
   // 'screen-saver' keeps it above maximised windows and the taskbar.
   if (on) win.setAlwaysOnTop(true, 'screen-saver'); else win.setAlwaysOnTop(false);
 }
@@ -230,6 +234,7 @@ function start() {
   // Keep windows below the strip; step aside for full-screen apps.
   if (wantReserve()) reserve(true);
   win.hookWindowMessage(APPBAR_MSG, (wParam, lParam) => {
+    if (!alive()) return;
     const code = Number(wParam.readBigUInt64LE(0));
     if (code === ABN_POSCHANGED && barOn) reserve(true);
     if (code === ABN_FULLSCREENAPP) {
@@ -244,21 +249,20 @@ function start() {
   win.on('moved', pin);
   // "Minimise all" / Show desktop minimise every window, the island included.
   // A widget should never minimise: bring it straight back.
-  win.on('minimize', () => setTimeout(() => { if (win && win.isMinimized()) { win.restore(); bringToFront(); } }, 50));
+  win.on('minimize', () => setTimeout(() => { if (alive() && win.isMinimized()) { win.restore(); bringToFront(); } }, 50));
+  win.on('closed', () => { win = null; });
   win.on('close', (e) => { // closing just hides it; Quit is in the tray
     if (!app.isQuitting) { e.preventDefault(); hideWidget(); }
   });
 
   // Screen resolution, scaling or the main display changed: re-fit.
-  screen.on('display-metrics-changed', place);
-  screen.on('display-added', place);
-  screen.on('display-removed', place);
+  for (const ev of ['display-metrics-changed', 'display-added', 'display-removed']) screen.on(ev, place);
 
   // Every second: back on top once a full-screen app has gone, or when the
   // desktop comes to the front (Show desktop, Win+D, last window minimised).
   let wasFront = '';
-  setInterval(() => {
-    if (!shellApi()) return;
+  frontTimer = setInterval(() => {
+    if (!shellApi() || !alive()) return;
     if (hiddenForFullscreenApp) { if (!realFullscreenApp()) bringToFront(); return; }
     const f = shell.front();
     const key = f ? f.h + ':' + f.shown : '';
@@ -270,14 +274,14 @@ function start() {
 }
 
 function showWidget() {
-  if (!win) return;
+  if (!alive()) return;
   hiddenForFullscreenApp = false;
   if (wantReserve()) reserve(true);
   place();
   win.showInactive();
 }
 function hideWidget() {
-  if (!win) return;
+  if (!alive()) return;
   reserve(false); // give the space back while hidden
   win.hide();
 }
@@ -286,7 +290,7 @@ function makeTray() {
   const icon = nativeImage.createFromPath(path.join(__dirname, 'web', 'icons', 'icon-192.png')).resize({ width: 16, height: 16 });
   tray = new Tray(icon);
   tray.setToolTip('Week Widget');
-  tray.on('click', () => (win.isVisible() ? hideWidget() : showWidget()));
+  tray.on('click', () => { if (alive()) (win.isVisible() ? hideWidget() : showWidget()); });
   refreshTrayMenu();
 }
 
@@ -296,7 +300,7 @@ function refreshTrayMenu() {
     { label: 'Hide island', click: hideWidget },
     { type: 'separator' },
     {
-      label: 'Always on top', type: 'checkbox', checked: win.isAlwaysOnTop(),
+      label: 'Always on top', type: 'checkbox', checked: alive() && win.isAlwaysOnTop(),
       click: (m) => { setOnTop(m.checked); writeState({ alwaysOnTop: m.checked }); },
     },
     {
@@ -317,19 +321,26 @@ function quit() {
   reserve(false); // always give the screen space back
   app.quit();
 }
-app.on('before-quit', () => reserve(false));
+// On the way out: give the space back while the window still exists, then
+// stop reacting to screen changes (giving the space back causes one).
+app.on('before-quit', () => {
+  app.isQuitting = true;
+  reserve(false);
+  clearInterval(frontTimer);
+  for (const ev of ['display-metrics-changed', 'display-added', 'display-removed']) screen.removeListener(ev, place);
+});
 
 /* ---------- messages from the page (preload.js) ---------- */
 
 ipcMain.on('mouse', (_e, on) => {
-  if (!win) return;
+  if (!alive()) return;
   if (full) on = true; // the full-screen timer takes the whole screen
   // No focus change here: hovering never takes the keyboard from your app.
   // Clicking into the island activates the window as usual.
   win.setIgnoreMouseEvents(!on, { forward: true });
 });
 ipcMain.on('full', (_e, on) => {
-  if (!win) return;
+  if (!alive()) return;
   full = !!on;
   place();
   win.setIgnoreMouseEvents(!full, { forward: true });
@@ -338,7 +349,7 @@ ipcMain.on('full', (_e, on) => {
 ipcMain.on('hide', hideWidget);
 ipcMain.on('quit', quit);
 ipcMain.handle('get-settings', () => ({
-  alwaysOnTop: win.isAlwaysOnTop(), openAtLogin: getLogin(), reserve: wantReserve(), canReserve: !!shellApi(),
+  alwaysOnTop: alive() && win.isAlwaysOnTop(), openAtLogin: getLogin(), reserve: wantReserve(), canReserve: !!shellApi(),
 }));
 ipcMain.handle('set-settings', (_e, s) => {
   setOnTop(!!s.alwaysOnTop);
