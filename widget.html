@@ -1,122 +1,174 @@
 <!doctype html>
 <!--
-  Desk widget: the current task, a flip-clock Pomodoro and the next task.
-  The same page runs in two places:
-    - the Windows app (desktop/), an always-on-top window that opens at sign-in
-    - any browser, at …/weekly-planner/widget.html (e.g. a work laptop)
-  It uses the same api.js and timer.js as the main app.
+  Desk widget as a "dynamic island": a thin dark strip across the whole top
+  of the screen showing the task, the time left and a progress line. Rest the
+  mouse on the middle of it and the timer drops down under it; the arrow
+  below the timer widens it to show all three parts:
+    Task    pick any task (this week's or one of your own), set the lengths, run it
+    Clock   the flip clock and progress
+    Plan    split the task into steps, each with its own time
+  plus a full-screen timer and Settings.
+
+  The same page runs in the Windows app (desktop/) and in any browser
+  (…/weekly-planner/widget.html). It uses the same api.js and timer.js as the
+  main app.
 -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b0b0c">
-  <title>Week · Widget</title>
+  <title>Week · Island</title>
   <link rel="icon" href="icons/icon.svg">
   <link rel="stylesheet" href="widget.css">
 </head>
 <body>
-  <main class="card" id="card">
-    <header class="head">
-      <div class="pill" id="pill" aria-label="Phase">
-        <span data-phase="work">Focus</span><span data-phase="break">Rest</span>
-      </div>
-      <span class="corner" id="corner"></span>
-      <div class="tools">
-        <button class="tool" id="popBtn" title="Pop out (stays on top)" hidden>
-          <svg viewBox="0 0 16 16"><path d="M9 2h5v5M14 2 8 8M12 10v3a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3"/></svg>
-        </button>
-        <button class="tool" id="planBtn" title="Session plan: break a task into steps">
-          <svg viewBox="0 0 16 16"><path d="M6 4h7.5M6 8h7.5M6 12h7.5"/><path d="M2.3 4l.9.9 1.5-1.8M2.3 8l.9.9 1.5-1.8"/><circle cx="3.3" cy="12" r=".9"/></svg>
-        </button>
-        <button class="tool" id="compactBtn" title="Compact / full">
-          <svg viewBox="0 0 16 16"><path d="M3 6h10M3 10h10"/></svg>
-        </button>
-        <button class="tool" id="setBtn" title="Settings">
-          <svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/></svg>
-        </button>
-        <button class="tool" id="hideBtn" title="Hide (open again from the tray icon)" hidden>
-          <svg viewBox="0 0 16 16"><path d="M3.5 8h9"/></svg>
-        </button>
-      </div>
-    </header>
-
-    <div class="label" id="label">NOW</div>
-    <h1 class="task" id="task">Loading…</h1>
-    <p class="meta" id="meta"></p>
-
-    <!-- flip clock: digit cards are built by desk.js -->
-    <div class="clock" id="clock" aria-live="off"></div>
-    <div class="units" id="units"><span>MINUTES</span><span>SECONDS</span></div>
-
-    <div class="progress">
-      <div class="bar" id="bar"><i id="barFill"></i></div>
-      <div class="segments" id="segments"></div>
+  <div class="island" id="island">
+    <!-- ===== The strip (always visible) ===== -->
+    <div class="strip glass" id="strip">
+      <div class="s-left"><span class="dot" id="dot"></span><span class="m-label" id="mLabel"></span><span class="m-title" id="mTitle">Loading…</span></div>
+      <div class="s-mid" id="hot"><span class="m-time" id="mTime"></span></div>
+      <div class="s-right"><span id="mRight"></span></div>
+      <i class="m-prog" id="mProg"></i>
     </div>
-    <div class="sub"><span id="subLeft"></span><span id="subRight"></span></div>
 
-    <div class="next" id="nextRow"><span class="k" id="nextKey">NEXT</span><span id="next"></span></div>
+    <!-- ===== The sheet (opens on hover) ===== -->
+    <div class="sheet-wrap" id="sheetWrap">
+      <div class="sheet glass" id="sheet">
+        <div class="tools">
+          <button class="tool" id="fullBtn" title="Full screen timer">
+            <svg viewBox="0 0 16 16"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg></button>
+          <button class="tool" id="pinBtn" title="Keep open">
+            <svg viewBox="0 0 16 16"><path d="M6 2.5h4M7 2.5v4L4.5 9h7L9 6.5v-4M8 9v4.5"/></svg></button>
+          <button class="tool" id="setBtn" title="Settings">
+            <svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/></svg></button>
+          <button class="tool" id="hideBtn" title="Hide (open again from the tray icon)" hidden>
+            <svg viewBox="0 0 16 16"><path d="M3.5 8h9"/></svg></button>
+          <button class="tool" id="closeBtn" title="Close (Esc)">
+            <svg viewBox="0 0 16 16"><path d="M4 10l4-4 4 4"/></svg></button>
+        </div>
 
-    <div class="actions" id="actions">
-      <button class="btn primary" id="startBtn">Start focus</button>
-      <button class="btn" id="pauseBtn">Pause</button>
-      <button class="btn" id="stopBtn">Stop</button>
-      <button class="btn primary" id="stepBtn">Step done</button>
-      <button class="btn" id="doneBtn">Done</button>
+        <div class="cols" id="cols">
+          <!-- ----- Task ----- -->
+          <section class="col c-task">
+            <div class="c-head">TASK</div>
+            <div class="picker" id="picker">
+              <button class="pick" id="pickBtn" type="button">
+                <span class="p-text"><span class="p-name" id="pickName">Choose a task</span><span class="p-meta" id="pickMeta"></span></span>
+                <svg viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></svg>
+              </button>
+              <div class="menu" id="menu" hidden>
+                <div class="m-head"><span>THIS WEEK</span><span id="weekCount"></span></div>
+                <ul id="weekList"></ul>
+                <div class="m-head"><span>MY OWN TASKS</span><span>this PC only</span></div>
+                <ul id="ownList"></ul>
+                <form id="ownForm" class="own-add" autocomplete="off">
+                  <input id="ownNew" placeholder="+ Any other task, then Enter" maxlength="120" spellcheck="false">
+                </form>
+              </div>
+            </div>
+
+            <div class="label" id="label">READY</div>
+            <div class="headline" id="headline"></div>
+
+            <!-- lengths for a normal Pomodoro: any time (25, 7m, 1h 30m, 1:30) -->
+            <div class="lengths" id="lengths">
+              <label>Focus<input id="lWork" class="dur" spellcheck="false"></label>
+              <label>Break<input id="lBreak" class="dur" spellcheck="false"></label>
+              <label>Session<input id="lTotal" class="dur" spellcheck="false"></label>
+            </div>
+
+            <div class="actions">
+              <button class="btn primary" id="startBtn">Start</button>
+              <button class="btn" id="pauseBtn">Pause</button>
+              <button class="btn" id="stopBtn">Stop</button>
+              <button class="btn primary" id="stepBtn">Step done</button>
+              <button class="btn" id="doneBtn">Done</button>
+            </div>
+            <p class="status" id="status"></p>
+          </section>
+
+          <!-- ----- Clock ----- -->
+          <section class="col c-clock">
+            <!-- compact view only: what's running, and the main buttons -->
+            <div class="c-top"><span class="label" id="cLabel"></span></div>
+            <div class="c-name" id="cName"></div>
+            <div class="clock" id="clock" aria-live="off"></div>
+            <div class="progress"><div class="pbar" id="pbar"><i id="pbarFill"></i></div><div class="segments" id="segments"></div></div>
+            <div class="sub"><span id="subLeft"></span><span id="subRight"></span></div>
+            <div class="then" id="thenRow"><span class="k" id="thenKey">THEN</span><span id="then"></span></div>
+            <div class="c-ctrl">
+              <button class="btn primary" id="cStart">Start</button>
+              <button class="btn" id="cPause">Pause</button>
+              <button class="btn" id="cStop">Stop</button>
+              <button class="btn primary" id="cStep">Step done</button>
+            </div>
+            <button class="more" id="moreBtn" type="button" title="Show Task and Plan">
+              <svg viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/></svg></button>
+          </section>
+
+          <!-- ----- Plan: the selected task split into steps ----- -->
+          <section class="col c-plan">
+            <div class="c-head">PLAN <span id="planCount"></span></div>
+            <ol class="steps" id="pSteps"></ol>
+            <form class="p-add" id="pAdd" autocomplete="off" novalidate>
+              <input id="pNew" placeholder="Add a step…" maxlength="120" spellcheck="false">
+              <input id="pNewDur" class="dur" title="Any time: 25, 7m, 1h 30m, 1:30" spellcheck="false">
+              <button type="submit" class="tool add" title="Add step"><svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button>
+            </form>
+            <div class="p-break"><span>Break between steps</span><input id="pBreak" class="dur" spellcheck="false"></div>
+            <div class="p-sum" id="pSum"></div>
+            <div class="row-actions">
+              <button type="button" class="btn" id="pClear">Clear ticked</button>
+              <button type="button" class="btn primary" id="pStart">Start plan</button>
+            </div>
+          </section>
+        </div>
+
+        <!-- ----- Settings (replaces the columns) ----- -->
+        <form class="settings" id="settings" hidden autocomplete="off">
+          <div class="c-head">SETTINGS</div>
+          <div class="s-grid">
+            <label>Apps Script URL<input id="sUrl" type="url" placeholder="https://script.google.com/macros/s/…/exec" spellcheck="false"></label>
+            <label>Token<input id="sToken" type="password" spellcheck="false"></label>
+            <label class="range">Island background <b id="sAlphaV"></b>
+              <input id="sAlpha" type="range" min="0" max="100" step="5"></label>
+            <label class="range">Full screen background <b id="sFullV"></b>
+              <input id="sFull" type="range" min="0" max="100" step="5"></label>
+          </div>
+          <div class="desk-only">
+            <label class="check"><input type="checkbox" id="sReserve"> Keep windows below the strip</label>
+            <label class="check"><input type="checkbox" id="sTop"> Always on top</label>
+            <label class="check"><input type="checkbox" id="sLogin"> Open when I sign in to Windows</label>
+          </div>
+          <div class="row-actions">
+            <button type="button" class="btn" id="quitBtn" hidden>Quit</button>
+            <button type="button" class="btn" id="cancelSet">Cancel</button>
+            <button type="submit" class="btn primary">Save</button>
+          </div>
+        </form>
+      </div>
     </div>
-    <p class="status" id="status"></p>
+  </div>
 
-    <!-- Session plan: split a task into steps, each with its own focus time.
-         Kept on this computer only (localStorage), never sent to the sheet. -->
-    <section class="plan" id="plan" hidden>
-      <div class="s-head"><span>SESSION PLAN</span><button type="button" class="tool" id="closePlan" title="Close">
-        <svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div>
-      <label class="p-task">Task<select id="pTask"></select></label>
-      <ol class="steps" id="pSteps"></ol>
-      <form class="p-add" id="pAdd" autocomplete="off" novalidate>
-        <input id="pNew" placeholder="Add a step…" maxlength="120" spellcheck="false">
-        <span class="p-min"><input id="pNewMin" type="number" min="1" max="240" step="5" value="25" title="Focus minutes"><i>min</i></span>
-        <button type="submit" class="tool add" title="Add step">
-          <svg viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></svg></button>
-      </form>
-      <div class="p-presets" id="pPresets">
-        <span>Quick length</span>
-        <button type="button" data-min="15">15</button><button type="button" data-min="25">25</button>
-        <button type="button" data-min="45">45</button><button type="button" data-min="60">60</button>
-      </div>
-      <div class="p-break">
-        <span>Break between steps</span>
-        <span class="p-min"><input id="pBreak" type="number" min="0" max="60" step="1"><i>min</i></span>
-      </div>
-      <div class="p-sum" id="pSum"></div>
-      <div class="s-actions">
-        <button type="button" class="btn" id="pClear">Clear ticked</button>
-        <button type="button" class="btn primary" id="pStart">Start session</button>
-      </div>
-      <p class="status" id="pNote"></p>
-    </section>
-
-    <!-- Settings (covers the card) -->
-    <form class="settings" id="settings" hidden>
-      <div class="s-head"><span>SETTINGS</span><button type="button" class="tool" id="closeSet" title="Close">
-        <svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div>
-      <label>Apps Script URL<input id="sUrl" type="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" spellcheck="false"></label>
-      <label>Token<input id="sToken" type="password" autocomplete="off" spellcheck="false"></label>
-      <div class="grid3">
-        <label>Total<input id="sTotal" type="number" min="5" max="720" step="5"></label>
-        <label>Work<input id="sWork" type="number" min="1" max="240"></label>
-        <label>Break<input id="sBreak" type="number" min="0" max="120"></label>
-      </div>
-      <div class="desk-only">
-        <label class="check"><input type="checkbox" id="sTop"> Always on top</label>
-        <label class="check"><input type="checkbox" id="sLogin"> Open when I sign in to Windows</label>
-      </div>
-      <div class="s-actions">
-        <button type="button" class="btn" id="quitBtn" hidden>Quit widget</button>
-        <button type="submit" class="btn primary">Save</button>
-      </div>
-    </form>
-  </main>
+  <!-- ===== Full screen timer ===== -->
+  <div class="full" id="full" hidden>
+    <div class="f-top"><span id="fLabel"></span><button class="tool" id="fExit" title="Exit full screen (Esc)">
+      <svg viewBox="0 0 16 16"><path d="M6 2.5V6H2.5M13.5 6H10V2.5M10 13.5V10h3.5M2.5 10H6v3.5"/></svg></button></div>
+    <div class="f-mid">
+      <div class="f-task" id="fTask"></div>
+      <div class="f-head" id="fHead"></div>
+      <div class="clock big" id="fClock"></div>
+      <div class="f-prog"><div class="pbar" id="fBar"><i id="fBarFill"></i></div><div class="segments" id="fSegments"></div></div>
+      <div class="f-sub" id="fSub"></div>
+    </div>
+    <div class="f-actions">
+      <button class="btn primary" id="fStart">Start</button>
+      <button class="btn" id="fPause">Pause</button>
+      <button class="btn" id="fStop">Stop</button>
+      <button class="btn primary" id="fStep">Step done</button>
+    </div>
+  </div>
 
   <script src="js/api.js"></script>
   <script src="js/timer.js"></script>

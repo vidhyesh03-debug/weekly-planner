@@ -1,86 +1,109 @@
 /*
- * desk.js: the desk widget (widget.html).
+ * desk.js: the desk widget as a "dynamic island" (widget.html).
  *
- * Shows one card:
- *   idle     NOW · current task · flip clock set to the work length ·
- *            week bar (one segment per task) · NEXT · [Start focus] [Done]
- *   running  Focus/Rest pill · task · flip clock counting down the block ·
- *            live block progress · time left in session · NEXT ·
- *            [Pause] [Stop] [Done]
- *   plan     a task split into steps, each with its own focus time and a
- *            break between steps (the list icon). Steps are kept on this
- *            computer only; the sheet just gets the usual session row.
+ *   strip   a thin bar across the top of the screen: what you're on, the time
+ *           left in the block, the week count, and a progress line along its
+ *           bottom edge. Rest the mouse on the middle (the time) to open it.
+ *   sheet   drops down from the strip. It opens compact: just the timer
+ *           (what's running, flip clock, progress, Start/Pause/Stop). The
+ *           arrow under it widens the sheet to show all three columns:
+ *             Task   pick any task (this week's from the sheet, or one of your
+ *                    own), set Focus / Break / Session to any time, Start,
+ *                    Pause, Stop, Done
+ *             Clock  flip clock, progress, what comes next
+ *             Plan   the task split into steps, each with its own time
+ *   full    a full-screen timer (button in the sheet, Esc to leave)
  *
- * Same rules as the main app: tasks ordered by assigned_day (blank last),
- * anything from an earlier day carried over to the top, read-only apart from
- * Done, sessions logged to the Sessions tab. Uses api.js and timer.js.
+ * Same rules as the main app for this week's tasks (order by assigned_day,
+ * carried-over first, read-only apart from Done, sessions logged to the
+ * Sessions tab). Your own tasks, plans and the choice of task are kept on
+ * this computer only; sessions on your own tasks are not sent to the sheet
+ * (the sheet only accepts its own task ids).
  *
- * window.desk exists only inside the Windows app (desktop/preload.js); in a
- * browser the page works the same, minus always-on-top and start-at-sign-in.
+ * window.desk exists only inside the Windows app (desktop/preload.js). There
+ * the window is click-through except over the island itself, so the strip
+ * never gets in the way of the windows underneath.
  */
 (function () {
   'use strict';
 
   const desk = window.desk || null;
-  document.body.classList.add(desk ? 'desk' : 'web');
+  document.body.classList.add(desk ? 'desk' : 'web', 'collapsed');
 
-  // Element refs are cached once, because the card can move into a
-  // Picture-in-Picture window (another document) when popped out.
   const el = {};
-  for (const id of ['card', 'pill', 'corner', 'popBtn', 'planBtn', 'compactBtn', 'setBtn', 'hideBtn', 'label', 'task', 'meta',
-    'clock', 'units', 'bar', 'barFill', 'segments', 'subLeft', 'subRight', 'nextRow', 'nextKey', 'next', 'startBtn', 'pauseBtn',
-    'stopBtn', 'stepBtn', 'doneBtn', 'status', 'plan', 'closePlan', 'pTask', 'pSteps', 'pAdd', 'pNew', 'pNewMin',
-    'pPresets', 'pBreak', 'pSum', 'pClear', 'pStart', 'pNote', 'settings', 'closeSet', 'sUrl', 'sToken', 'sTotal', 'sWork', 'sBreak', 'sTop',
-    'sLogin', 'quitBtn']) el[id] = document.getElementById(id);
+  for (const id of ['island', 'strip', 'dot', 'mLabel', 'mTitle', 'hot', 'mTime', 'mRight', 'mProg', 'sheetWrap', 'sheet',
+    'fullBtn', 'pinBtn', 'setBtn', 'hideBtn', 'closeBtn', 'cols', 'picker', 'pickBtn', 'pickName', 'pickMeta', 'menu',
+    'weekCount', 'weekList', 'ownList', 'ownForm', 'ownNew', 'label', 'headline', 'lengths', 'lWork', 'lBreak', 'lTotal',
+    'startBtn', 'pauseBtn', 'stopBtn', 'stepBtn', 'doneBtn', 'status', 'clock', 'pbar', 'pbarFill', 'segments', 'subLeft',
+    'subRight', 'thenRow', 'thenKey', 'then', 'planCount', 'pSteps', 'pAdd', 'pNew', 'pNewDur', 'pBreak', 'pSum', 'pClear',
+    'pStart', 'settings', 'sUrl', 'sToken', 'sAlpha', 'sAlphaV', 'sFull', 'sFullV', 'sTop', 'sLogin', 'sReserve', 'quitBtn', 'cancelSet',
+    'full', 'fLabel', 'fExit', 'fTask', 'fHead', 'fClock', 'fBar', 'fBarFill', 'fSegments', 'fSub', 'fStart', 'fPause',
+    'fStop', 'fStep', 'cLabel', 'cName', 'cStart', 'cPause', 'cStop', 'cStep', 'moreBtn']) el[id] = document.getElementById(id);
 
   let week = null;        // { weekStart, tasks, carryOver } from the API
   let statusMsg = '';
-  let pipWin = null;      // Picture-in-Picture window when popped out (browser)
 
-  /* ================= Preferences ================= */
+  /* ================= Stored preferences ================= */
 
-  const PREFS_KEY = 'planner.focusPrefs'; // shared with the main app
-  const UI_KEY = 'planner.widgetUi';
+  const PREFS_KEY = 'planner.focusPrefs'; // Focus / Break / Session, shared with the main app
+  const UI_KEY = 'planner.widgetUi';      // selected task, transparency, …
+  const OWN_KEY = 'planner.ownTasks';     // your own tasks: [{ id, task }]
+  const PLANS_KEY = 'planner.plans';      // { [taskId]: { brk, steps: [{ id, title, min, done }] } }
+
+  const readJSON = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+  const writeJSON = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 
   function prefs() {
-    const p = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}');
-    return {
-      ...p,
-      total: +p.total || 180,
-      work: +p.work || 40,
-      brk: p.brk !== undefined && p.brk !== '' ? +p.brk : 20,
-    };
+    const p = readJSON(PREFS_KEY, {});
+    return { ...p, total: +p.total || 180, work: +p.work || 40, brk: p.brk !== undefined && p.brk !== '' ? +p.brk : 20 };
   }
-  function uiPrefs() { return JSON.parse(localStorage.getItem(UI_KEY) || '{}'); }
-  function setUiPrefs(p) { localStorage.setItem(UI_KEY, JSON.stringify({ ...uiPrefs(), ...p })); }
-
-  /* ================= Session plans (this computer only) ================= */
-
-  // { [taskId]: { brk: 5, steps: [{ id, title, min, done }] } }
-  const PLANS_KEY = 'planner.plans';
-  const clamp = (n, lo, hi, dflt) => (Number.isFinite(+n) && n !== '' ? Math.min(hi, Math.max(lo, Math.round(+n))) : dflt);
-
-  function allPlans() { try { return JSON.parse(localStorage.getItem(PLANS_KEY)) || {}; } catch { return {}; } }
-  function defaultBreak() { return clamp(uiPrefs().planBreak, 0, 60, 5); }
-  function getPlan(id) {
-    const p = id === undefined || id === null ? null : allPlans()[id];
-    return { brk: defaultBreak(), steps: [], ...(p || {}) };
+  function uiPrefs() { return readJSON(UI_KEY, {}); }
+  function setUiPrefs(p) { writeJSON(UI_KEY, { ...uiPrefs(), ...p }); }
+  const pct01 = (v, d) => (Number.isFinite(+v) && v !== null && v !== '' ? Math.min(100, Math.max(0, +v)) : d);
+  function stripAlpha() { return pct01(uiPrefs().alpha, 62); }   // semi see-through
+  function fullAlpha() { return pct01(uiPrefs().fullAlpha, 85); }
+  function applyLook(a = stripAlpha(), f = fullAlpha()) {
+    document.documentElement.style.setProperty('--alpha', a / 100);
+    document.documentElement.style.setProperty('--full-alpha', f / 100);
   }
-  function savePlan(id, plan) {
-    const all = allPlans();
-    if (plan.steps.length) all[id] = plan; else delete all[id];
-    localStorage.setItem(PLANS_KEY, JSON.stringify(all));
-  }
-  const todo = (plan) => plan.steps.filter((x) => !x.done);
-  /** Focus minutes plus the breaks between the steps. */
-  const planMin = (steps, brk) => (steps.length ? steps.reduce((a, x) => a + x.min, 0) + brk * (steps.length - 1) : 0);
-  function hm(min) {
-    const h = Math.floor(min / 60), m = min % 60;
-    return h ? (m ? `${h}h ${m}m` : `${h}h`) : `${m} min`;
-  }
-  const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
-  /* ================= Task order (same rules as js/app.js) ================= */
+  /* ================= Durations: any time ================= */
+
+  /**
+   * "25" / "25m" / "7 min" -> minutes, "1h", "1h 30m", "1:30" (h:mm),
+   * "90s", "2m 30s". Returns minutes (a fraction for seconds) or null.
+   */
+  function parseDur(text, { allowZero = false, max = 24 * 60 } = {}) {
+    const s = String(text).trim().toLowerCase().replace(/\s+/g, ' ');
+    if (!s) return null;
+    let min = null, m;
+    if ((m = s.match(/^(\d+(?:\.\d+)?)$/))) min = +m[1];
+    else if ((m = s.match(/^(\d+):([0-5]?\d)$/))) min = +m[1] * 60 + +m[2];
+    else if (/^(\d+(\.\d+)?\s*(h|hr|hrs|hour|hours|m|min|mins|minute|minutes|s|sec|secs|seconds?)\s*)+$/.test(s)) {
+      min = 0;
+      for (const [, n, u] of s.matchAll(/(\d+(?:\.\d+)?)\s*([a-z]+)/g)) {
+        min += u[0] === 'h' ? +n * 60 : u[0] === 's' ? +n / 60 : +n;
+      }
+    }
+    if (min === null || !Number.isFinite(min)) return null;
+    min = Math.round(min * 60) / 60; // whole seconds
+    if (min > max) return null;
+    if (min === 0) return allowZero ? 0 : null;
+    if (min < 10 / 60) return null; // at least 10 seconds
+    return min;
+  }
+  /** 25 -> "25m", 90 -> "1h 30m", 2.5 -> "2m 30s", 0 -> "0m". */
+  function fmtDur(min) {
+    const total = Math.round(min * 60);
+    const h = Math.floor(total / 3600), mm = Math.floor((total % 3600) / 60), ss = total % 60;
+    const parts = [];
+    if (h) parts.push(h + 'h');
+    if (mm || (!h && !ss)) parts.push(mm + 'm');
+    if (ss) parts.push(ss + 's');
+    return parts.join(' ');
+  }
+
+  /* ================= Tasks: this week's + your own ================= */
 
   const NO_DAY = '9999-99-99';
   const pad = (n) => String(n).padStart(2, '0');
@@ -101,13 +124,28 @@
       .sort((a, b) => (sortKey(a.t) < sortKey(b.t) ? -1 : sortKey(a.t) > sortKey(b.t) ? 1 : a.i - b.i))
       .map(({ t }) => t);
   }
-  function findTask(id) {
+  function findSheetTask(id) {
     if (!week) return null;
     return [...week.tasks, ...(week.carryOver || [])].find((t) => String(t.id) === String(id)) || null;
+  }
+  const isOwn = (id) => String(id).startsWith('own-');
+  function ownTasks() { return readJSON(OWN_KEY, []); }
+  function findTask(id) {
+    if (id === undefined || id === null) return null;
+    return isOwn(id) ? ownTasks().find((t) => t.id === id) || null : findSheetTask(id);
   }
   function counts() {
     const tasks = week ? week.tasks : [];
     return { done: tasks.filter((t) => t.status === 'done').length, total: tasks.length };
+  }
+
+  /** The task on screen: the running one, else the one you picked, else the first open one. */
+  function currentTask() {
+    const v = Timer.view();
+    if (v) return findTask(v.taskId) || { id: v.taskId, task: v.taskTitle };
+    const t = findTask(uiPrefs().selected);
+    if (t && t.status !== 'done') return t;
+    return pendingTasks()[0] || null;
   }
 
   function dayLabel(ymd) {
@@ -115,15 +153,32 @@
     return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
   }
   function metaText(t) {
+    if (isOwn(t.id)) return 'Your own task · this PC';
     const parts = [];
     if (t.category) parts.push(t.category);
     if (isCarried(t)) parts.push('carried over from ' + dayLabel(sortKey(t)));
     else if (t.assigned_day) parts.push(dayLabel(t.assigned_day));
     return parts.join(' · ');
   }
-  function nextText(t) { return t ? t.task + (t.assigned_day ? ' · ' + dayLabel(t.assigned_day) : '') : ''; }
 
-  /* ================= Flip clock ================= */
+  /* ================= Plans (steps) ================= */
+
+  function allPlans() { return readJSON(PLANS_KEY, {}); }
+  function defaultBreak() { const b = uiPrefs().planBreak; return Number.isFinite(+b) && b !== null ? +b : 5; }
+  function getPlan(id) {
+    const p = id === undefined || id === null ? null : allPlans()[id];
+    return { brk: defaultBreak(), steps: [], ...(p || {}) };
+  }
+  function savePlan(id, plan) {
+    const all = allPlans();
+    if (plan.steps.length) all[id] = plan; else delete all[id];
+    writeJSON(PLANS_KEY, all);
+  }
+  const todo = (plan) => plan.steps.filter((x) => !x.done);
+  const planMin = (steps, brk) => (steps.length ? steps.reduce((a, x) => a + x.min, 0) + brk * (steps.length - 1) : 0);
+  const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+
+  /* ================= Flip clocks ================= */
 
   /** "38:12": minutes (any number of digits) and seconds. */
   function clockText(ms) {
@@ -141,11 +196,7 @@
     return d;
   }
 
-  /**
-   * Flip one digit card to a new value. The static top half shows the new
-   * digit and the static bottom the old one; the old top folds down and the
-   * new bottom folds in, then everything settles on the new digit.
-   */
+  /** Old top half folds down, new bottom half folds in, then all settle. */
   function flipTo(d, ch, animate) {
     if (d.dataset.v === ch) return;
     const [t, b, ft, fb] = d.querySelectorAll('span');
@@ -159,7 +210,7 @@
     }
     t.textContent = ch; b.textContent = old; ft.textContent = old; fb.textContent = ch;
     d.classList.remove('flip');
-    void d.offsetWidth; // restart the animation
+    void d.offsetWidth;
     d.classList.add('flip');
     d._done = setTimeout(() => {
       [t, b, ft, fb].forEach((s) => (s.textContent = ch));
@@ -167,242 +218,458 @@
     }, 460);
   }
 
-  let clockShape = '';
-  function setClock(text, animate) {
-    const shape = text.replace(/\d/g, '0');
-    if (shape !== clockShape) { // number of digits changed: rebuild
-      clockShape = shape;
-      el.clock.textContent = '';
-      for (const ch of text) {
-        if (ch === ':') {
-          const c = document.createElement('div');
-          c.className = 'colon';
-          c.innerHTML = '<i></i><i></i>';
-          el.clock.appendChild(c);
-        } else el.clock.appendChild(makeDigit(ch));
+  function makeClock(node) {
+    let shape = '';
+    return function set(text, animate) {
+      const sh = text.replace(/\d/g, '0');
+      if (sh !== shape) {
+        shape = sh;
+        node.textContent = '';
+        for (const ch of text) {
+          if (ch === ':') {
+            const c = document.createElement('div');
+            c.className = 'colon';
+            c.innerHTML = '<i></i><i></i>';
+            node.appendChild(c);
+          } else node.appendChild(makeDigit(ch));
+        }
+        return;
       }
-      return;
-    }
-    const digits = el.clock.querySelectorAll('.d');
-    let i = 0;
-    for (const ch of text) if (ch !== ':') flipTo(digits[i++], ch, animate);
+      const digits = node.querySelectorAll('.d');
+      let i = 0;
+      for (const ch of text) if (ch !== ':') flipTo(digits[i++], ch, animate);
+    };
   }
+  const setClock = makeClock(el.clock);
+  const setFullClock = makeClock(el.fClock);
 
-  /* ================= Render ================= */
+  /* ================= Progress pieces ================= */
 
-  function show(node, on) { node.hidden = !on; node.style.display = on ? '' : 'none'; }
+  function show(node, on) { node.hidden = !on; }
 
-  function setPill(phase, paused) {
-    el.pill.querySelectorAll('span').forEach((s) => s.classList.toggle('on', s.dataset.phase === phase));
-    el.pill.classList.toggle('rest', phase === 'break');
-    el.pill.classList.toggle('paused', !!paused);
-  }
-
-  let segKey = '';
-  function setSegments(done, total, showNow) {
-    const key = `w:${done}/${total}/${showNow}`;
-    if (key === segKey) return;
-    segKey = key;
-    el.segments.classList.remove('steps-mode');
-    el.segments.textContent = '';
-    if (total > 24) { // too many for segments: a single bar instead
-      const i = document.createElement('i');
-      i.style.background = `linear-gradient(90deg, var(--accent) ${(done / total) * 100}%, var(--track) 0)`;
-      el.segments.appendChild(i);
-      return;
-    }
-    for (let n = 0; n < total; n++) {
-      const i = document.createElement('i');
-      if (n < done) i.className = 'done';
-      else if (n === done && showNow) i.className = 'now';
-      el.segments.appendChild(i);
-    }
-  }
-
-  /**
-   * One segment per step, as wide as its minutes. `cur` is the step in
-   * progress (or -1); `curPct` fills it like a progress bar.
-   */
-  function setStepSegments(items, cur, curPct) {
-    const key = 'p:' + items.map((x) => x.min + (x.done ? 'd' : '')).join(',') + '/' + cur;
-    if (key !== segKey) {
-      segKey = key;
-      el.segments.classList.add('steps-mode');
-      el.segments.textContent = '';
+  /** One segment per step, as wide as its time; `cur` fills like a bar. */
+  function setSteps(node, items, cur, curPct) {
+    const key = items.map((x) => x.min + (x.done ? 'd' : '')).join(',') + '/' + cur;
+    if (node._key !== key) {
+      node._key = key;
+      node.textContent = '';
       items.forEach((x, n) => {
         const i = document.createElement('i');
         i.style.flex = `${x.min} 1 0`;
         if (x.done) i.className = 'done';
         else if (n === cur) i.className = 'now';
-        el.segments.appendChild(i);
+        node.appendChild(i);
       });
     }
-    const c = el.segments.children[cur];
+    const c = node.children[cur];
     if (c) c.style.background = curPct === null ? '' : `linear-gradient(90deg, var(--accent) ${curPct}%, var(--accent-dim) 0)`;
   }
 
-  // The bar glides forward each second, but snaps back when a new block starts.
-  let barPct = 0;
-  function setBar(pct) {
-    if (pct < barPct) {
-      el.barFill.style.transition = 'none';
-      el.barFill.style.width = pct + '%';
-      void el.barFill.offsetWidth;
-      el.barFill.style.transition = '';
-    } else el.barFill.style.width = pct + '%';
-    barPct = pct;
+  /** Bars glide forward each second but snap back when a new block starts. */
+  function setBar(fill, pct) {
+    if (pct < (fill._pct || 0)) {
+      fill.style.transition = 'none';
+      fill.style.width = pct + '%';
+      void fill.offsetWidth;
+      fill.style.transition = '';
+    } else fill.style.width = pct + '%';
+    fill._pct = pct;
   }
 
-  function timerState() {
-    try { return JSON.parse(localStorage.getItem('planner.timer')); } catch { return null; }
+  function timerState() { return readJSON('planner.timer', null); }
+
+  /* ================= Render ================= */
+
+  /** Everything the views need, worked out once per tick. */
+  function snapshot() {
+    const v = Timer.view();
+    const c = counts();
+    const t = currentTask();
+    const s = { v, c, t };
+    if (v) {
+      const st = timerState() || {};
+      const len = Math.max(1, (st.blockEnd || v.blockEnd) - (st.blockStart || v.blockEnd));
+      s.pct = Math.max(0, Math.min(100, Math.round(100 - (v.blockLeftMs / len) * 100)));
+      s.isBreak = v.phase === 'break';
+    }
+    s.plan = t ? getPlan(t.id) : null;
+    s.left = s.plan ? todo(s.plan) : [];
+    return s;
   }
 
   function render() {
-    const v = Timer.view();
-    const c = counts();
-    el.corner.textContent = c.total ? `${c.done} OF ${c.total} DONE` : '';
+    const s = snapshot();
+    renderStrip(s);
+    renderTaskCol(s);
+    renderClockCol(s);
+    renderFull(s);
     el.status.textContent = statusMsg;
-    const visible = !document.hidden || !!pipWin;
+    const n = s.left.length;
+    el.planCount.textContent = n ? `· ${n} step${n > 1 ? 's' : ''} left` : '';
+  }
 
+  const weekText = (c) => (c.total ? `${c.done} OF ${c.total} DONE` : '');
+
+  function renderStrip(s) {
+    const { v, c, t } = s;
+    el.dot.className = 'dot' + (v ? (v.paused ? ' paused' : s.isBreak ? ' break' : ' work') : '');
+    el.mProg.className = 'm-prog' + (v && v.paused ? ' paused' : s.isBreak ? ' break' : '');
     if (!Api.isConfigured()) {
-      idleView({ label: 'SETUP', title: 'Add your Apps Script URL and token', meta: 'Open settings with the gear icon above.' });
-      show(el.startBtn, false); show(el.doneBtn, false);
+      el.mLabel.textContent = 'SETUP';
+      el.mTitle.textContent = 'Open the island and add your URL and token in Settings';
+      el.mTime.textContent = 'open'; el.mRight.textContent = ''; el.mProg.style.width = '0';
       return;
     }
-
     if (v) {
-      const s = timerState() || {};
-      const isBreak = v.phase === 'break';
-      const blockLen = Math.max(1, (s.blockEnd || v.blockEnd) - (s.blockStart || v.blockEnd));
-      const pct = Math.max(0, Math.min(100, Math.round(100 - (v.blockLeftMs / blockLen) * 100)));
-      const t = findTask(v.taskId);
-
-      setPill(v.phase, v.paused);
-      if (v.plan) return planRunning(v, pct);
-      show(el.stepBtn, false);
-      el.nextKey.textContent = 'NEXT';
-      el.label.textContent = v.paused ? 'PAUSED' : isBreak ? 'ON A BREAK FROM' : 'FOCUSING ON';
-      el.label.className = 'label' + (v.paused || isBreak ? ' quiet' : '');
-      el.task.textContent = v.taskTitle;
-      el.meta.textContent = t ? metaText(t) : '';
-
-      setClock(clockText(v.blockLeftMs), visible && !v.paused);
-      el.clock.className = 'clock' + (isBreak ? ' rest' : '') + (v.paused ? ' paused' : '');
-
-      show(el.bar, true); show(el.segments, false);
-      el.bar.className = 'bar' + (isBreak ? ' rest' : '') + (v.paused ? ' paused' : '');
-      setBar(pct);
-      el.subLeft.textContent = `${Timer.fmt(v.totalLeftMs)} left in session`;
-      el.subRight.textContent = pct + '%';
-
-      const next = pendingTasks().find((x) => String(x.id) !== String(v.taskId));
-      el.next.textContent = nextText(next);
-      show(el.nextRow, !!next);
-
-      show(el.startBtn, false); show(el.pauseBtn, true); show(el.stopBtn, true); show(el.doneBtn, true);
-      if (!armedKey) el.pauseBtn.textContent = v.paused ? 'Resume' : 'Pause';
+      const P = v.plan;
+      const tag = P ? (s.isBreak ? `BREAK · THEN ${P.step + 2}/${P.stepCount}` : `STEP ${P.step + 1}/${P.stepCount}`) : s.isBreak ? 'BREAK' : 'FOCUS';
+      el.mLabel.textContent = (v.paused ? 'PAUSED · ' : '') + tag;
+      el.mLabel.className = 'm-label' + (v.paused || s.isBreak ? ' quiet' : '');
+      el.mTitle.textContent = P ? `${P.stepTitle}  ·  ${v.taskTitle}` : v.taskTitle;
+      el.mTime.textContent = Timer.fmt(v.blockLeftMs);
+      el.mTime.className = 'm-time' + (s.isBreak ? ' break' : '') + (v.paused ? ' idle' : '');
+      el.mRight.textContent = `${Timer.fmt(v.totalLeftMs)} LEFT` + (c.total ? '  ·  ' + weekText(c) : '');
+      el.mProg.style.width = s.pct + '%';
       return;
     }
-
-    const pending = pendingTasks();
-    const first = pending[0];
-    if (!week) {
-      idleView({ label: 'THIS WEEK', title: 'Loading…', meta: '' });
-      show(el.startBtn, false); show(el.doneBtn, false);
-    } else if (!first) {
-      idleView({ label: 'THIS WEEK', title: c.total ? 'All done for this week' : 'No tasks this week', meta: c.total ? 'Nice work.' : 'Add tasks to the sheet.' });
-      show(el.startBtn, false); show(el.doneBtn, false);
-    } else {
-      const carried = isCarried(first);
-      idleView({ label: carried ? 'NOW · CARRIED OVER' : 'NOW', carried, title: first.task, meta: metaText(first), next: pending[1] });
-      show(el.startBtn, true); show(el.doneBtn, true);
-      planIdle(first, pending[1]);
+    el.mProg.style.width = '0';
+    el.mRight.textContent = weekText(c);
+    el.mTime.className = 'm-time idle';
+    if (!t) {
+      el.mLabel.textContent = 'THIS WEEK'; el.mLabel.className = 'm-label quiet';
+      el.mTitle.textContent = week ? (c.total ? 'All done for this week' : 'No tasks this week') : 'Loading…';
+      el.mTime.textContent = 'open';
+      return;
     }
+    el.mLabel.textContent = s.left.length ? `PLAN · ${s.left.length} STEP${s.left.length > 1 ? 'S' : ''}` : 'UP NEXT';
+    el.mLabel.className = 'm-label quiet';
+    el.mTitle.textContent = t.task;
+    el.mTime.textContent = Timer.fmt((s.left.length ? s.left[0].min : prefs().work) * 60000);
   }
 
-  /** A planned session is running: the step is the headline, the task below it. */
-  function planRunning(v, pct) {
-    const P = v.plan, isBreak = v.phase === 'break';
-    const n = P.stepCount;
-    const base = isBreak ? `BREAK · THEN STEP ${P.step + 2} OF ${n}` : `STEP ${P.step + 1} OF ${n}`;
-    el.label.textContent = (v.paused ? 'PAUSED · ' : '') + base;
-    el.label.className = 'label' + (v.paused || isBreak ? ' quiet' : '');
-    el.task.textContent = P.stepTitle;
-    el.meta.textContent = v.taskTitle;
+  function renderTaskCol(s) {
+    const { v, t } = s;
+    el.pickName.textContent = t ? t.task : (week ? 'Nothing open this week' : 'Loading…');
+    el.pickMeta.textContent = t ? (v ? 'In session · ' : '') + metaText(t) : 'Pick one below or add your own';
+    el.pickBtn.disabled = !!v;
+    if (v) closeMenu();
 
-    setClock(clockText(v.blockLeftMs), (!document.hidden || !!pipWin) && !v.paused);
-    el.clock.className = 'clock' + (isBreak ? ' rest' : '') + (v.paused ? ' paused' : '');
-
-    show(el.bar, false); show(el.segments, true);
-    setStepSegments(P.steps.map((x, i) => ({ min: x.min, done: i < P.stepsDone })), isBreak ? -1 : P.step, isBreak ? null : pct);
-    el.subLeft.textContent = `${Timer.fmt(v.totalLeftMs)} left in plan`;
-    el.subRight.textContent = (isBreak ? 'break ' : '') + pct + '%';
-
-    const after = P.steps[P.stepsDone + 1];
-    el.nextKey.textContent = 'THEN';
-    el.next.textContent = after ? `${after.title} · ${after.min} min` : 'Last step';
-    show(el.nextRow, true);
-
-    show(el.startBtn, false); show(el.doneBtn, false);
-    show(el.pauseBtn, true); show(el.stopBtn, true); show(el.stepBtn, true);
-    if (!armedKey) el.pauseBtn.textContent = v.paused ? 'Resume' : 'Pause';
-    el.stepBtn.textContent = isBreak ? 'Skip break' : 'Step done';
-  }
-
-  /** The current task has a plan: show its steps instead of the week. */
-  function planIdle(t, nextTask) {
-    const plan = getPlan(t.id);
-    el.planBtn.classList.toggle('has', plan.steps.length > 0);
-    if (!plan.steps.length) return;
-    const left = todo(plan);
-    const doneN = plan.steps.length - left.length;
-    const firstIdx = plan.steps.findIndex((x) => !x.done);
-    setStepSegments(plan.steps, firstIdx, null);
-    show(el.segments, true);
-    if (left.length) {
-      setClock(clockText(left[0].min * 60000), false);
-      el.subLeft.textContent = `Plan · ${doneN} of ${plan.steps.length} steps done`;
-      el.subRight.textContent = hm(planMin(left, plan.brk)) + ' left';
-      el.nextKey.textContent = `STEP ${firstIdx + 1}`;
-      el.next.textContent = `${left[0].title} · ${left[0].min} min`;
-      show(el.nextRow, true);
-      el.startBtn.textContent = 'Start plan';
+    const P = v && v.plan;
+    if (v) {
+      el.label.textContent = (v.paused ? 'PAUSED · ' : '') + (P ? (s.isBreak ? `BREAK · THEN STEP ${P.step + 2} OF ${P.stepCount}` : `STEP ${P.step + 1} OF ${P.stepCount}`) : s.isBreak ? 'ON A BREAK' : 'FOCUSING');
+      el.label.className = 'label' + (v.paused || s.isBreak ? ' quiet' : '');
+      el.headline.textContent = P ? P.stepTitle : v.taskTitle;
+      show(el.headline, true);
     } else {
-      el.label.textContent = 'ALL STEPS DONE';
-      el.label.className = 'label';
-      el.subLeft.textContent = `All ${plan.steps.length} steps done · mark the task Done`;
-      el.subRight.textContent = '100%';
-      el.doneBtn.classList.add('primary');
-      el.startBtn.classList.remove('primary');
+      const carried = t && !isOwn(t.id) && isCarried(t);
+      el.label.textContent = !t ? '' : s.left.length ? `READY · PLAN OF ${s.left.length} STEP${s.left.length > 1 ? 'S' : ''}` :
+        s.plan && s.plan.steps.length ? 'ALL STEPS DONE' : carried ? 'READY · CARRIED OVER' : 'READY · POMODORO';
+      el.label.className = 'label' + (carried && !s.left.length ? ' carried' : '');
+      el.headline.textContent = s.left.length ? `${fmtDur(planMin(s.left, s.plan.brk))} with breaks` : '';
+      show(el.headline, !!s.left.length);
     }
+
+    // Focus / Break / Session: only for a normal Pomodoro that isn't running
+    const lengths = !v && t && !s.left.length;
+    show(el.lengths, !!lengths);
+    if (lengths && !el.lengths.contains(document.activeElement)) {
+      const p = prefs();
+      el.lWork.value = fmtDur(p.work); el.lBreak.value = fmtDur(p.brk); el.lTotal.value = fmtDur(p.total);
+    }
+
+    show(el.startBtn, !v && !!t);
+    el.startBtn.textContent = s.left.length ? 'Start plan' : 'Start';
+    show(el.pauseBtn, !!v); show(el.stopBtn, !!v);
+    show(el.stepBtn, !!P);
+    el.stepBtn.textContent = s.isBreak ? 'Skip break' : 'Step done';
+    show(el.doneBtn, !!t && !P);
+    el.doneBtn.classList.toggle('primary', !v && !!s.plan && s.plan.steps.length > 0 && !s.left.length);
+    if (!armedKey) el.pauseBtn.textContent = v && v.paused ? 'Resume' : 'Pause';
+
+    // the compact (timer-only) view shows the same, smaller
+    el.cLabel.textContent = el.label.textContent;
+    el.cLabel.className = el.label.className;
+    el.cName.textContent = v ? (P ? P.stepTitle : v.taskTitle) : t ? t.task : (week ? 'Nothing open this week' : 'Loading…');
+    show(el.cStart, !v && !!t);
+    el.cStart.textContent = el.startBtn.textContent;
+    show(el.cPause, !!v); show(el.cStop, !!v); show(el.cStep, !!P);
+    el.cStep.textContent = el.stepBtn.textContent;
+    if (!armedKey) el.cPause.textContent = el.pauseBtn.textContent;
   }
 
-  function idleView({ label, carried, title, meta, next }) {
-    const c = counts();
-    setPill(null);
-    el.label.textContent = label;
-    el.label.className = 'label' + (carried ? ' carried' : '');
-    el.task.textContent = title;
-    el.meta.textContent = meta;
-    setClock(clockText(prefs().work * 60000), false);
+  function renderClockCol(s) {
+    const { v } = s;
+    const open = document.body.classList.contains('open');
+    if (v) {
+      const P = v.plan;
+      setClock(clockText(v.blockLeftMs), open && !v.paused && !document.hidden);
+      el.clock.className = 'clock' + (s.isBreak ? ' rest' : '') + (v.paused ? ' paused' : '');
+      if (P) {
+        show(el.pbar, false); show(el.segments, true);
+        setSteps(el.segments, P.steps.map((x, i) => ({ min: x.min, done: i < P.stepsDone })), s.isBreak ? -1 : P.step, s.isBreak ? null : s.pct);
+        const after = P.steps[P.stepsDone + 1];
+        el.thenKey.textContent = 'THEN';
+        el.then.textContent = after ? `${after.title} · ${fmtDur(after.min)}` : 'Last step';
+        show(el.thenRow, true);
+      } else {
+        show(el.pbar, true); show(el.segments, false);
+        el.pbar.className = 'pbar' + (s.isBreak ? ' rest' : '') + (v.paused ? ' paused' : '');
+        setBar(el.pbarFill, s.pct);
+        show(el.thenRow, false);
+      }
+      el.subLeft.textContent = `${Timer.fmt(v.totalLeftMs)} left in ${P ? 'plan' : 'session'}`;
+      el.subRight.textContent = (s.isBreak ? 'break ' : '') + s.pct + '%';
+      return;
+    }
+    const first = s.left[0];
+    setClock(clockText((first ? first.min : prefs().work) * 60000), false);
     el.clock.className = 'clock idle';
-    show(el.bar, false); show(el.segments, c.total > 0);
-    setSegments(c.done, c.total, !!next || pendingTasks().length > 0);
-    el.subLeft.textContent = c.total ? `${c.done} of ${c.total} done this week` : '';
-    el.subRight.textContent = c.total ? Math.round((c.done / c.total) * 100) + '%' : '';
-    el.next.textContent = nextText(next);
-    el.nextKey.textContent = 'NEXT';
-    show(el.nextRow, !!next);
-    show(el.pauseBtn, false); show(el.stopBtn, false); show(el.stepBtn, false);
-    el.startBtn.textContent = 'Start focus';
-    el.startBtn.classList.add('primary');
-    el.doneBtn.classList.remove('primary');
-    el.planBtn.classList.remove('has');
+    show(el.pbar, false);
+    if (s.plan && s.plan.steps.length) {
+      show(el.segments, true);
+      setSteps(el.segments, s.plan.steps, s.plan.steps.findIndex((x) => !x.done), null);
+      const doneN = s.plan.steps.length - s.left.length;
+      el.subLeft.textContent = `${doneN} of ${s.plan.steps.length} steps done`;
+      el.subRight.textContent = s.left.length ? fmtDur(planMin(s.left, s.plan.brk)) + ' left' : '100%';
+    } else {
+      show(el.segments, false);
+      const p = prefs();
+      el.subLeft.textContent = s.t ? `${fmtDur(p.work)} focus · ${fmtDur(p.brk)} break` : '';
+      el.subRight.textContent = s.t ? `${fmtDur(p.total)} session` : '';
+    }
+    if (first) {
+      el.thenKey.textContent = 'FIRST';
+      el.then.textContent = `${first.title} · ${fmtDur(first.min)}`;
+      show(el.thenRow, true);
+    } else show(el.thenRow, false);
+  }
+
+  function renderFull(s) {
+    if (!document.body.classList.contains('fullscreen')) return;
+    const { v, t, c } = s;
+    if (v) {
+      const P = v.plan;
+      el.fLabel.textContent = (v.paused ? 'PAUSED' : s.isBreak ? 'BREAK' : 'FOCUS') + (P ? ` · STEP ${Math.min(P.stepsDone + 1, P.stepCount)} OF ${P.stepCount}` : '');
+      el.fTask.textContent = v.taskTitle;
+      el.fTask.className = 'f-task' + (s.isBreak || v.paused ? ' quiet' : '');
+      el.fHead.textContent = P ? (s.isBreak ? 'Up next: ' + P.stepTitle : P.stepTitle) : s.isBreak ? 'Take a break' : 'Focus';
+      setFullClock(clockText(v.blockLeftMs), !v.paused && !document.hidden);
+      el.fClock.className = 'clock big' + (s.isBreak ? ' rest' : '') + (v.paused ? ' paused' : '');
+      if (P) {
+        show(el.fBar, false); show(el.fSegments, true);
+        setSteps(el.fSegments, P.steps.map((x, i) => ({ min: x.min, done: i < P.stepsDone })), s.isBreak ? -1 : P.step, s.isBreak ? null : s.pct);
+      } else {
+        show(el.fBar, true); show(el.fSegments, false);
+        el.fBar.className = 'pbar' + (s.isBreak ? ' rest' : '') + (v.paused ? ' paused' : '');
+        setBar(el.fBarFill, s.pct);
+      }
+      el.fSub.textContent = `${Timer.fmt(v.totalLeftMs)} left in ${P ? 'plan' : 'session'} · ${s.pct}%`;
+    } else {
+      el.fLabel.textContent = 'READY' + (c.total ? ' · ' + weekText(c) : '');
+      el.fTask.textContent = t ? metaText(t) : '';
+      el.fTask.className = 'f-task quiet';
+      el.fHead.textContent = t ? t.task : 'Nothing to start';
+      setFullClock(clockText((s.left[0] ? s.left[0].min : prefs().work) * 60000), false);
+      el.fClock.className = 'clock big idle';
+      show(el.fBar, false);
+      show(el.fSegments, !!(s.plan && s.plan.steps.length));
+      if (s.plan && s.plan.steps.length) setSteps(el.fSegments, s.plan.steps, s.plan.steps.findIndex((x) => !x.done), null);
+      el.fSub.textContent = s.left.length ? `${s.left.length} steps · ${fmtDur(planMin(s.left, s.plan.brk))} with breaks` : '';
+    }
+    show(el.fStart, !v && !!t);
+    el.fStart.textContent = s.left.length ? 'Start plan' : 'Start';
+    show(el.fPause, !!v); show(el.fStop, !!v); show(el.fStep, !!(v && v.plan));
+    el.fStep.textContent = s.isBreak ? 'Skip break' : 'Step done';
+    if (!armedKey) el.fPause.textContent = v && v.paused ? 'Resume' : 'Pause';
+  }
+
+  /* ================= Open / close the island ================= */
+
+  // In the Windows app the window lets clicks through except where we say.
+  // Closed: only the middle of the strip (the time) catches the mouse, so the
+  // title bars of maximised windows underneath stay usable. Open: the island.
+  let captured = null;
+  function capture(on) {
+    if (!desk || captured === on) return;
+    captured = on;
+    desk.mouse(on);
+  }
+
+  let pinned = false, openTimer = 0, closeTimer = 0;
+  const isOpen = () => document.body.classList.contains('open');
+  const isFull = () => document.body.classList.contains('fullscreen');
+
+  function openIsland() {
+    clearTimeout(closeTimer);
+    if (isOpen() || isFull()) return;
+    document.body.classList.add('open');
+    document.body.classList.remove('collapsed');
+    capture(true);
+    render();
+    renderPlan();
+  }
+  /** Show or hide the Task and Plan blocks either side of the timer. */
+  function setWide(on) {
+    if (document.body.classList.contains('wide') === on) return;
+    document.body.classList.add('widening'); // clip while the width animates
+    document.body.classList.toggle('wide', on);
+    el.moreBtn.title = on ? 'Hide Task and Plan' : 'Show Task and Plan';
+    clearTimeout(setWide._t);
+    setWide._t = setTimeout(() => document.body.classList.remove('widening'), 420);
+    if (on) renderPlan();
+  }
+  el.moreBtn.addEventListener('click', () => setWide(!document.body.classList.contains('wide')));
+
+  function closeIsland(force) {
+    if (!isOpen()) return;
+    if (!force && (pinned || busy())) return;
+    setWide(false);
+    pinned = false;
+    el.pinBtn.classList.remove('on');
+    closeMenu();
+    closeSettings();
+    document.body.classList.remove('open');
+    if (document.activeElement && el.island.contains(document.activeElement)) document.activeElement.blur();
+    setTimeout(() => { if (!isOpen()) document.body.classList.add('collapsed'); }, 320);
+    if (!isFull()) capture(false);
+  }
+  /** Don't fold away while you're typing, a list is open or a step is being dragged. */
+  function busy() {
+    const a = document.activeElement;
+    return (a && el.island.contains(a) && a.matches('input')) || !el.menu.hidden || !!dragging;
+  }
+
+  el.hot.addEventListener('mouseenter', () => {
+    capture(true);
+    clearTimeout(openTimer);
+    openTimer = setTimeout(openIsland, 220);
+  });
+  el.hot.addEventListener('mouseleave', () => { clearTimeout(openTimer); if (!isOpen()) capture(false); });
+  el.strip.addEventListener('click', openIsland); // e.g. in a browser
+  el.island.addEventListener('mouseenter', () => { if (isOpen()) { clearTimeout(closeTimer); capture(true); } });
+  // Fold away a moment after the mouse leaves (checked again when the time
+  // comes, so moving back in, typing, or an open list keeps it open).
+  el.island.addEventListener('mouseleave', () => {
+    if (!isOpen()) return;
+    capture(false); // clicks outside the island go to the apps underneath
+    clearTimeout(closeTimer);
+    closeTimer = setTimeout(() => { if (!el.island.matches(':hover')) closeIsland(false); }, 650);
+  });
+  // You clicked into another app: fold away (unless kept open).
+  window.addEventListener('blur', () => {
+    if (isOpen() && !pinned && !isFull() && !el.island.matches(':hover')) closeIsland(true);
+  });
+  el.pinBtn.addEventListener('click', () => { pinned = !pinned; el.pinBtn.classList.toggle('on', pinned); });
+  el.closeBtn.addEventListener('click', () => closeIsland(true));
+
+  /* ================= Task picker ================= */
+
+  function openMenu() {
+    if (el.pickBtn.disabled) return;
+    buildMenu();
+    el.menu.hidden = false;
+  }
+  function closeMenu() { el.menu.hidden = true; }
+  el.pickBtn.addEventListener('click', (e) => { e.stopPropagation(); el.menu.hidden ? openMenu() : closeMenu(); });
+  document.addEventListener('click', (e) => { if (!el.menu.hidden && !el.picker.contains(e.target)) closeMenu(); });
+
+  const CROSS = '<svg viewBox="0 0 16 16"><path d="M5 5l6 6M11 5l-6 6"/></svg>';
+
+  function taskItem(t) {
+    const li = document.createElement('li');
+    li.dataset.id = t.id;
+    const cur = currentTask();
+    if (cur && String(cur.id) === String(t.id)) li.className = 'sel';
+    const name = document.createElement('span');
+    name.className = 't';
+    name.textContent = t.task;
+    li.appendChild(name);
+    const n = todo(getPlan(t.id)).length;
+    if (n) { const b = document.createElement('span'); b.className = 'badge'; b.textContent = `${n} step${n > 1 ? 's' : ''}`; li.appendChild(b); }
+    if (!isOwn(t.id)) {
+      const d = document.createElement('span');
+      d.className = 'd' + (isCarried(t) ? ' carried' : '');
+      d.textContent = isCarried(t) ? 'carried over' : t.assigned_day ? dayLabel(t.assigned_day) : 'any day';
+      li.appendChild(d);
+    } else {
+      const x = document.createElement('button');
+      x.type = 'button'; x.className = 'tool x'; x.title = 'Remove this task'; x.innerHTML = CROSS;
+      li.appendChild(x);
+    }
+    return li;
+  }
+
+  function buildMenu() {
+    const c = counts();
+    el.weekCount.textContent = c.total ? `${c.done} of ${c.total} done` : '';
+    el.weekList.textContent = '';
+    const pending = pendingTasks();
+    if (!pending.length) {
+      const li = document.createElement('li');
+      li.className = 'empty';
+      li.textContent = week ? 'Nothing open this week.' : 'Loading…';
+      el.weekList.appendChild(li);
+    }
+    pending.forEach((t) => el.weekList.appendChild(taskItem(t)));
+    el.ownList.textContent = '';
+    ownTasks().forEach((t) => el.ownList.appendChild(taskItem(t)));
+  }
+
+  function selectTask(id) {
+    setUiPrefs({ selected: id });
+    closeMenu();
+    render();
+    renderPlan();
+  }
+  for (const list of [el.weekList, el.ownList]) {
+    list.addEventListener('click', (e) => {
+      const li = e.target.closest('li[data-id]');
+      if (!li) return;
+      e.stopPropagation();
+      if (e.target.closest('.x')) { removeOwn(li.dataset.id); buildMenu(); render(); renderPlan(); return; }
+      selectTask(li.dataset.id);
+    });
+  }
+  el.ownForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const task = el.ownNew.value.trim();
+    if (!task) return;
+    const t = { id: 'own-' + newId(), task };
+    writeJSON(OWN_KEY, [...ownTasks(), t]);
+    el.ownNew.value = '';
+    el.ownNew.blur();
+    selectTask(t.id);
+  });
+  function removeOwn(id) {
+    const v = Timer.view();
+    if (v && String(v.taskId) === id) { setStatus('Stop the session first.'); return; }
+    writeJSON(OWN_KEY, ownTasks().filter((t) => t.id !== id));
+    savePlan(id, { steps: [] });
+    if (uiPrefs().selected === id) setUiPrefs({ selected: null });
+  }
+
+  /* ================= Focus / Break / Session lengths ================= */
+
+  function saveLengths() {
+    const work = parseDur(el.lWork.value), brk = parseDur(el.lBreak.value, { allowZero: true });
+    let total = parseDur(el.lTotal.value);
+    el.lWork.classList.toggle('bad', work === null);
+    el.lBreak.classList.toggle('bad', brk === null);
+    el.lTotal.classList.toggle('bad', total === null);
+    if (work === null || brk === null || total === null) return;
+    if (total < work) total = work;
+    writeJSON(PREFS_KEY, { ...prefs(), work, brk, total });
+    el.lWork.value = fmtDur(work); el.lBreak.value = fmtDur(brk); el.lTotal.value = fmtDur(total);
+    render();
+  }
+  for (const i of [el.lWork, el.lBreak, el.lTotal]) {
+    i.addEventListener('change', saveLengths);
+    i.addEventListener('keydown', (e) => { if (e.key === 'Enter') i.blur(); });
   }
 
   /* ================= Actions ================= */
 
-  // Done and Stop need a second tap within 3 s ("Sure?").
+  // Done, Stop and Clear need a second press within 3 s ("Sure?").
   let armedKey = null, armedTimer = 0;
   function confirmTap(btn, key, label) {
     if (armedKey === key) { disarm(); return true; }
@@ -411,74 +678,71 @@
     btn.dataset.label = label;
     btn.textContent = 'Sure?';
     btn.classList.add('armed');
-    armedTimer = setTimeout(disarm, 3000);
+    armedTimer = setTimeout(() => { disarm(); render(); }, 3000);
     return false;
   }
   function disarm() {
     clearTimeout(armedTimer);
-    for (const b of [el.doneBtn, el.stopBtn, el.pClear]) {
+    for (const b of [el.doneBtn, el.stopBtn, el.fStop, el.cStop, el.pClear]) {
       if (b.classList.contains('armed')) { b.textContent = b.dataset.label; b.classList.remove('armed'); }
     }
     armedKey = null;
-  }
-
-  function start() {
-    const t = pendingTasks()[0];
-    if (!t) return;
-    if (todo(getPlan(t.id)).length) return startPlan(t);
-    unlockAudio();
-    askNotify();
-    const p = prefs();
-    Timer.start({ taskId: t.id, taskTitle: t.task, totalMin: p.total, workMin: p.work, breakMin: p.brk });
   }
 
   function askNotify() {
     if (!desk && 'Notification' in window && Notification.permission === 'default') Notification.requestPermission();
   }
 
-  /** Runs the task's unticked steps in order, a break between each. */
-  function startPlan(t) {
-    const plan = getPlan(t.id);
-    const steps = todo(plan);
-    if (!steps.length || Timer.isRunning()) return false;
+  /** Start on the task on screen: its plan if it has unticked steps, else a Pomodoro. */
+  function start() {
+    const t = currentTask();
+    if (!t || Timer.isRunning()) return;
     unlockAudio();
     askNotify();
-    Timer.start({
-      taskId: t.id, taskTitle: t.task, breakMin: plan.brk,
-      steps: steps.map(({ id, title, min }) => ({ id, title, min })),
-    });
-    return true;
+    const plan = getPlan(t.id);
+    const steps = todo(plan);
+    if (steps.length) {
+      Timer.start({ taskId: t.id, taskTitle: t.task, breakMin: plan.brk, steps: steps.map(({ id, title, min }) => ({ id, title, min })) });
+    } else {
+      const p = prefs();
+      Timer.start({ taskId: t.id, taskTitle: t.task, totalMin: p.total, workMin: p.work, breakMin: p.brk });
+    }
   }
 
   function togglePause() {
     const v = Timer.view();
-    if (!v) return;
-    v.paused ? Timer.resume() : Timer.pause();
+    if (v) v.paused ? Timer.resume() : Timer.pause();
   }
-
-  function stop() {
-    if (!confirmTap(el.stopBtn, 'stop', 'Stop')) return;
+  function stop(btn) {
+    if (!confirmTap(btn, 'stop', 'Stop')) return;
     Timer.stop();
   }
+  function stepDone() { unlockAudio(); Timer.skip(); }
 
-  /** Marks the running task (or else the current one) done in the sheet. */
+  /** Marks the task on screen done: in the sheet, or removes your own task. */
   async function done() {
-    const v = Timer.view();
-    const id = v ? v.taskId : (pendingTasks()[0] || {}).id;
-    if (id === undefined) return;
+    const t = currentTask();
+    if (!t) return;
     if (!confirmTap(el.doneBtn, 'done', 'Done')) return;
-    if (v) Timer.stop(); // ends and logs the session first
-    const t = findTask(id);
-    const before = t ? t.status : null;
-    if (t) t.status = 'done'; // show the next task straight away
+    if (Timer.view()) Timer.stop(); // ends and logs the session first
+    if (uiPrefs().selected === t.id) setUiPrefs({ selected: null });
+    if (isOwn(t.id)) {
+      removeOwn(t.id);
+      chime('done');
+      render(); renderPlan();
+      return;
+    }
+    const task = findSheetTask(t.id);
+    const before = task ? task.status : null;
+    if (task) task.status = 'done';
     setStatus('');
-    render();
+    render(); renderPlan();
     try {
-      await Api.markDone(id);
+      await Api.markDone(t.id);
       chime('done');
       loadWeek();
     } catch (err) {
-      if (t) t.status = before;
+      if (task) task.status = before;
       setStatus("Couldn't save: " + err.message);
       render();
     }
@@ -486,24 +750,37 @@
 
   function setStatus(msg) { statusMsg = msg; el.status.textContent = msg; }
 
+  el.startBtn.addEventListener('click', start);
+  el.pauseBtn.addEventListener('click', togglePause);
+  el.stopBtn.addEventListener('click', () => stop(el.stopBtn));
+  el.stepBtn.addEventListener('click', stepDone);
+  el.doneBtn.addEventListener('click', done);
+  el.fStart.addEventListener('click', start);
+  el.fPause.addEventListener('click', togglePause);
+  el.fStop.addEventListener('click', () => stop(el.fStop));
+  el.fStep.addEventListener('click', stepDone);
+  el.cStart.addEventListener('click', start);
+  el.cPause.addEventListener('click', togglePause);
+  el.cStop.addEventListener('click', () => stop(el.cStop));
+  el.cStep.addEventListener('click', stepDone);
+
   /* ================= Timer events ================= */
 
-  Timer.on('change', render);
+  Timer.on('change', () => { render(); renderPlanSummary(); });
 
   Timer.on('switch', ({ phase, first }) => {
     const v = Timer.view();
     if (first) return chime('work');
     chime(phase === 'break' ? 'break' : 'work');
     if (v && v.plan) {
-      const P = v.plan;
-      if (phase === 'break') notify('Step done · break time', `Up next: ${P.stepTitle}`);
-      else notify(`Step ${P.step + 1} of ${P.stepCount}`, P.stepTitle);
+      if (phase === 'break') notify('Step done · break time', `Up next: ${v.plan.stepTitle}`);
+      else notify(`Step ${v.plan.step + 1} of ${v.plan.stepCount}`, v.plan.stepTitle);
       return;
     }
     notify(phase === 'break' ? 'Break time' : 'Back to focus', v ? v.taskTitle : '');
   });
 
-  // A planned step's focus time ended (or "Step done" was pressed): tick it.
+  // A planned step's time ended (or Step done was pressed): tick it.
   Timer.on('step', (e) => {
     const plan = getPlan(e.taskId);
     const x = plan.steps.find((y) => y.id === e.id);
@@ -514,20 +791,21 @@
   Timer.on('finish', (s) => {
     if (!s) return;
     chime('done');
-    const planned = getPlan(s.task_id);
-    if (s.completed && planned.steps.length && !todo(planned).length) notify('All steps done', `${s.taskTitle} · mark it Done when you're happy with it`);
+    const plan = getPlan(s.task_id);
+    if (s.completed && plan.steps.length && !todo(plan).length) notify('All steps done', `${s.taskTitle} · mark it Done when you're happy with it`);
     else notify('Session finished', `${s.taskTitle} · ${s.work_min} min worked`);
-    renderPlan();
-    if (s.work_min >= 1) {
+    // The sheet only takes its own tasks; sessions on your own tasks stay here.
+    if (s.work_min >= 1 && !isOwn(s.task_id)) {
       const { taskTitle, ...row } = s;
       Api.logSession(row).catch(() => {});
     }
+    renderPlan();
   });
 
   function notify(title, body) {
     try {
       if ('Notification' in window && Notification.permission === 'granted') new Notification(title, { body, silent: true });
-    } catch { /* not supported here */ }
+    } catch { /* not supported */ }
   }
 
   /* ================= Sound: a soft generated chime ================= */
@@ -558,6 +836,278 @@
     });
   }
 
+  /* ================= Plan column ================= */
+
+  const GRIP = '<svg viewBox="0 0 8 14"><circle cx="2" cy="2" r="1.2"/><circle cx="6" cy="2" r="1.2"/><circle cx="2" cy="7" r="1.2"/>' +
+    '<circle cx="6" cy="7" r="1.2"/><circle cx="2" cy="12" r="1.2"/><circle cx="6" cy="12" r="1.2"/></svg>';
+  const TICK = '<svg viewBox="0 0 10 10"><path d="M2 5.2l2 2L8 3"/></svg>';
+
+  const planId = () => { const t = currentTask(); return t ? t.id : undefined; };
+
+  /** Redraws the step list (not while typing in it). */
+  function renderPlan() {
+    const id = planId();
+    const none = id === undefined;
+    el.pNew.disabled = none; el.pNewDur.disabled = none; el.pBreak.disabled = none;
+    if (el.pSteps.contains(document.activeElement)) { renderPlanSummary(); return; }
+    const plan = getPlan(id);
+    const v = Timer.view();
+    const live = v && v.plan && String(v.taskId) === String(id);
+    const nowId = live && v.phase === 'work' ? v.plan.steps[v.plan.step].id : null;
+
+    el.pSteps.textContent = '';
+    if (!plan.steps.length) {
+      const li = document.createElement('li');
+      li.className = 'empty';
+      li.textContent = none ? 'Pick a task first.' : 'Split this task into steps, each with its own time.';
+      el.pSteps.appendChild(li);
+    }
+    plan.steps.forEach((x) => {
+      const li = document.createElement('li');
+      li.dataset.id = x.id;
+      li.className = (x.done ? 'done' : '') + (x.id === nowId ? ' now' : '');
+      li.innerHTML = `<span class="grip" title="Drag to reorder">${GRIP}</span>` +
+        `<button type="button" class="tick" title="${x.done ? 'Mark as not done' : 'Mark as done'}">${TICK}</button>` +
+        '<input class="title" maxlength="120" spellcheck="false">' +
+        '<input class="dur" title="Any time: 25, 7m, 1h 30m, 1:30, 90s" spellcheck="false">' +
+        `<button type="button" class="tool x" title="Remove step">${CROSS}</button>`;
+      li.querySelector('.title').value = x.title;
+      li.querySelector('.dur').value = fmtDur(x.min);
+      el.pSteps.appendChild(li);
+    });
+    if (document.activeElement !== el.pBreak) el.pBreak.value = fmtDur(plan.brk);
+    if (document.activeElement !== el.pNewDur && !el.pNewDur.value) el.pNewDur.value = fmtDur(uiPrefs().stepMin || 25);
+    renderPlanSummary();
+  }
+
+  function renderPlanSummary() {
+    const id = planId();
+    const plan = getPlan(id);
+    const left = todo(plan);
+    const v = Timer.view();
+    const live = v && v.plan && String(v.taskId) === String(id);
+    const focus = left.reduce((a, x) => a + x.min, 0);
+    const breaks = left.length > 1 ? plan.brk * (left.length - 1) : 0;
+    const at = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
+    let html = '';
+    if (live) {
+      const where = v.phase === 'break' ? `break, then step <b>${v.plan.step + 2} of ${v.plan.stepCount}</b>` : `step <b>${v.plan.step + 1} of ${v.plan.stepCount}</b>`;
+      html = `Running · ${where} · ends around <b>${at(Date.now() + v.totalLeftMs)}</b>`;
+    } else if (plan.steps.length && !left.length) html = '<b>Every step is ticked.</b> Mark the task Done.';
+    else if (left.length) {
+      html = `<b>${left.length} step${left.length > 1 ? 's' : ''}</b> · <b>${fmtDur(focus)}</b> focus` +
+        (breaks ? ` + ${fmtDur(breaks)} breaks` : '') + ` · done around <b>${at(Date.now() + (focus + breaks) * 60000)}</b>`;
+    }
+    if (plan.steps.length) {
+      const parts = [];
+      plan.steps.forEach((x, i) => {
+        if (i && plan.brk) parts.push(`<i class="br" style="flex:${plan.brk} 1 0"></i>`);
+        parts.push(`<i class="${x.done ? 'done' : ''}" style="flex:${x.min} 1 0"></i>`);
+      });
+      html += `<div class="p-strip">${parts.join('')}</div>`;
+    }
+    if (el.pSum._html !== html) { el.pSum.innerHTML = html; el.pSum._html = html; }
+
+    const running = Timer.isRunning();
+    el.pStart.disabled = running || !left.length;
+    el.pStart.textContent = live ? 'Running' : 'Start plan';
+    el.pClear.disabled = !plan.steps.some((x) => x.done);
+  }
+
+  function editPlan(fn, redraw = true) {
+    const id = planId();
+    if (id === undefined) return;
+    const plan = getPlan(id);
+    fn(plan);
+    savePlan(id, plan);
+    if (redraw) { const a = document.activeElement; if (el.pSteps.contains(a)) a.blur(); renderPlan(); } else renderPlanSummary();
+    render();
+  }
+  const stepOf = (plan, node) => plan.steps.find((x) => x.id === node.closest('li').dataset.id);
+
+  el.pAdd.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const title = el.pNew.value.trim();
+    const min = parseDur(el.pNewDur.value);
+    el.pNewDur.classList.toggle('bad', min === null);
+    if (!title || min === null) return;
+    setUiPrefs({ stepMin: min });
+    el.pNewDur.value = fmtDur(min);
+    editPlan((p) => p.steps.push({ id: newId(), title, min, done: false }));
+    el.pNew.value = '';
+    el.pNew.focus();
+    el.pSteps.scrollTop = el.pSteps.scrollHeight;
+  });
+  el.pNewDur.addEventListener('change', () => {
+    const min = parseDur(el.pNewDur.value);
+    el.pNewDur.classList.toggle('bad', min === null);
+    if (min !== null) el.pNewDur.value = fmtDur(min);
+  });
+
+  el.pSteps.addEventListener('click', (e) => {
+    if (e.target.closest('.tick')) editPlan((p) => { const x = stepOf(p, e.target); x.done = !x.done; });
+    else if (e.target.closest('.x')) editPlan((p) => { const x = stepOf(p, e.target); p.steps.splice(p.steps.indexOf(x), 1); });
+  });
+  el.pSteps.addEventListener('change', (e) => {
+    const t = e.target;
+    if (t.classList.contains('title')) {
+      const title = t.value.trim();
+      if (!title) { t.value = stepOf(getPlan(planId()), t).title; return; }
+      editPlan((p) => { stepOf(p, t).title = title; }, false);
+    } else if (t.classList.contains('dur')) {
+      const min = parseDur(t.value);
+      t.classList.toggle('bad', min === null);
+      if (min === null) return;
+      t.value = fmtDur(min);
+      editPlan((p) => { stepOf(p, t).min = min; }, false);
+    }
+  });
+  el.pSteps.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('input')) e.target.blur(); });
+  el.pSteps.addEventListener('focusout', () => setTimeout(() => { if (!el.pSteps.contains(document.activeElement)) renderPlan(); }, 0));
+
+  // Reorder by dragging the grip (pointer events).
+  let dragging = null;
+  function clearOver() { el.pSteps.querySelectorAll('.over-top, .over-bottom').forEach((n) => n.classList.remove('over-top', 'over-bottom')); }
+  el.pSteps.addEventListener('pointerdown', (e) => {
+    const g = e.target.closest('.grip');
+    if (!g || e.button !== 0) return;
+    e.preventDefault();
+    const li = g.closest('li');
+    dragging = { id: li.dataset.id, target: null, side: null };
+    li.classList.add('drag');
+    g.setPointerCapture(e.pointerId);
+  });
+  el.pSteps.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    clearOver();
+    dragging.target = null;
+    for (const li of el.pSteps.querySelectorAll('li[data-id]')) {
+      const r = li.getBoundingClientRect();
+      if (e.clientY >= r.top && e.clientY < r.bottom) {
+        if (li.dataset.id === dragging.id) return;
+        dragging.target = li.dataset.id;
+        dragging.side = e.clientY < r.top + r.height / 2 ? 'top' : 'bottom';
+        li.classList.add('over-' + dragging.side);
+        return;
+      }
+    }
+  });
+  function endDrag() {
+    if (!dragging) return;
+    const { id, target, side } = dragging;
+    dragging = null;
+    clearOver();
+    el.pSteps.querySelectorAll('.drag').forEach((n) => n.classList.remove('drag'));
+    if (!target) return;
+    editPlan((p) => {
+      const [x] = p.steps.splice(p.steps.findIndex((y) => y.id === id), 1);
+      const to = p.steps.findIndex((y) => y.id === target);
+      p.steps.splice(side === 'top' ? to : to + 1, 0, x);
+    });
+  }
+  el.pSteps.addEventListener('pointerup', endDrag);
+  el.pSteps.addEventListener('pointercancel', () => { if (dragging) { dragging.target = null; endDrag(); } });
+
+  el.pBreak.addEventListener('change', () => {
+    const brk = parseDur(el.pBreak.value, { allowZero: true, max: 240 });
+    el.pBreak.classList.toggle('bad', brk === null);
+    if (brk === null) return;
+    el.pBreak.value = fmtDur(brk);
+    setUiPrefs({ planBreak: brk });
+    editPlan((p) => { p.brk = brk; }, false);
+  });
+  el.pBreak.addEventListener('keydown', (e) => { if (e.key === 'Enter') el.pBreak.blur(); });
+  el.pClear.addEventListener('click', () => {
+    if (!confirmTap(el.pClear, 'clear', 'Clear ticked')) return;
+    editPlan((p) => { p.steps = p.steps.filter((x) => !x.done); });
+  });
+  el.pStart.addEventListener('click', start);
+
+  /** Plans for tasks that have gone (done last week, removed) are dropped. */
+  function prunePlans() {
+    const all = allPlans();
+    const v = Timer.view();
+    let changed = false;
+    for (const id of Object.keys(all)) {
+      if (!findTask(id) && !(v && String(v.taskId) === id)) { delete all[id]; changed = true; }
+    }
+    if (changed) writeJSON(PLANS_KEY, all);
+  }
+
+  /* ================= Full screen ================= */
+
+  function enterFull() {
+    closeIsland(true);
+    document.body.classList.add('fullscreen');
+    show(el.full, true);
+    if (desk) { captured = null; capture(true); desk.full(true); }
+    else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
+    render();
+  }
+  function exitFull() {
+    if (!isFull()) return;
+    document.body.classList.remove('fullscreen');
+    show(el.full, false);
+    if (desk) { desk.full(false); captured = null; capture(false); }
+    else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    render();
+  }
+  el.fullBtn.addEventListener('click', enterFull);
+  el.fExit.addEventListener('click', exitFull);
+  document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && !desk) exitFull(); });
+
+  /* ================= Settings ================= */
+
+  async function openSettings() {
+    const cfg = Api.getConfig();
+    el.sUrl.value = cfg.url || '';
+    el.sToken.value = cfg.token || '';
+    el.sAlpha.value = stripAlpha(); el.sFull.value = fullAlpha();
+    showLook();
+    if (desk) {
+      const s = await desk.getSettings();
+      el.sTop.checked = s.alwaysOnTop;
+      el.sLogin.checked = s.openAtLogin;
+      el.sReserve.checked = s.reserve;
+      el.sReserve.disabled = !s.canReserve;
+    }
+    setWide(true);
+    show(el.cols, false);
+    show(el.settings, true);
+    el.setBtn.classList.add('on');
+  }
+  function closeSettings() {
+    if (el.settings.hidden) return;
+    show(el.settings, false);
+    show(el.cols, true);
+    el.setBtn.classList.remove('on');
+    applyLook(); // undo an unsaved preview
+  }
+  function showLook() {
+    el.sAlphaV.textContent = `${el.sAlpha.value}% dark · ${100 - el.sAlpha.value}% see-through`;
+    el.sFullV.textContent = `${el.sFull.value}% dark`;
+    applyLook(+el.sAlpha.value, +el.sFull.value);
+  }
+  el.sAlpha.addEventListener('input', showLook);
+  el.sFull.addEventListener('input', showLook);
+  el.setBtn.addEventListener('click', () => (el.settings.hidden ? openSettings() : closeSettings()));
+  el.cancelSet.addEventListener('click', closeSettings);
+
+  el.settings.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const url = el.sUrl.value.trim(), token = el.sToken.value.trim();
+    if (url && !/^https:\/\/|^http:\/\/localhost[:/]/.test(url)) return setStatus('The URL should start with https://');
+    setUiPrefs({ alpha: +el.sAlpha.value, fullAlpha: +el.sFull.value });
+    const cfg = Api.getConfig();
+    const changed = url !== cfg.url || token !== cfg.token;
+    Api.setConfig({ url, token });
+    if (desk) await desk.setSettings({ alwaysOnTop: el.sTop.checked, openAtLogin: el.sLogin.checked, reserve: el.sReserve.checked });
+    closeSettings();
+    setStatus('');
+    if (changed) { week = null; loadWeek(); }
+  });
+
   /* ================= Data ================= */
 
   let loading = false, lastLoad = 0;
@@ -577,376 +1127,39 @@
     } finally {
       loading = false;
       render();
-    }
-  }
-
-  /* ================= Settings ================= */
-
-  async function openSettings() {
-    closePlan();
-    const cfg = Api.getConfig();
-    const p = prefs();
-    el.sUrl.value = cfg.url || '';
-    el.sToken.value = cfg.token || '';
-    el.sTotal.value = p.total; el.sWork.value = p.work; el.sBreak.value = p.brk;
-    if (desk) {
-      const s = await desk.getSettings();
-      el.sTop.checked = s.alwaysOnTop;
-      el.sLogin.checked = s.openAtLogin;
-    }
-    el.card.classList.add('setting');
-    el.card.style.minHeight = '430px';
-    el.settings.hidden = false;
-  }
-  function closeSettings() {
-    el.settings.hidden = true;
-    el.card.style.minHeight = '';
-    el.card.classList.remove('setting');
-  }
-
-  el.settings.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const url = el.sUrl.value.trim(), token = el.sToken.value.trim();
-    if (url && !/^https:\/\/|^http:\/\/localhost[:/]/.test(url)) return setStatus('The URL should start with https://');
-    const total = +el.sTotal.value, work = +el.sWork.value, brk = +el.sBreak.value;
-    if (!(total > 0 && work > 0 && brk >= 0)) return;
-    localStorage.setItem(PREFS_KEY, JSON.stringify({ ...prefs(), total, work, brk }));
-    Api.setConfig({ url, token });
-    if (desk) await desk.setSettings({ alwaysOnTop: el.sTop.checked, openAtLogin: el.sLogin.checked });
-    closeSettings();
-    setStatus('');
-    week = null;
-    loadWeek();
-  });
-
-  /* ================= Session plan panel ================= */
-
-  let planTaskId;
-
-  /** Plans for tasks that left this week's list (done last week, deleted) are dropped. */
-  function prunePlans() {
-    const all = allPlans();
-    const v = Timer.view();
-    let changed = false;
-    for (const id of Object.keys(all)) {
-      if (!findTask(id) && !(v && String(v.taskId) === id)) { delete all[id]; changed = true; }
-    }
-    if (changed) localStorage.setItem(PLANS_KEY, JSON.stringify(all));
-  }
-
-  /** Tasks you can plan: the open ones, plus the one with a running session. */
-  function planTasks() {
-    const list = pendingTasks();
-    const v = Timer.view();
-    if (v && !list.some((t) => String(t.id) === String(v.taskId))) {
-      const t = findTask(v.taskId);
-      list.unshift(t || { id: v.taskId, task: v.taskTitle });
-    }
-    return list;
-  }
-  function planTask() { return planTasks().find((t) => String(t.id) === String(planTaskId)) || null; }
-
-  function openPlan() {
-    closeSettings();
-    const tasks = planTasks();
-    const v = Timer.view();
-    if (v) planTaskId = v.taskId;
-    if (!tasks.some((t) => String(t.id) === String(planTaskId))) planTaskId = tasks[0] ? tasks[0].id : undefined;
-    el.pTask.textContent = '';
-    for (const t of tasks) {
-      const o = document.createElement('option');
-      const n = todo(getPlan(t.id)).length;
-      o.value = t.id;
-      o.textContent = t.task + (t.assigned_day ? ' · ' + dayLabel(t.assigned_day) : '') + (n ? ` (${n} step${n > 1 ? 's' : ''})` : '');
-      el.pTask.appendChild(o);
-    }
-    if (planTaskId !== undefined) el.pTask.value = String(planTaskId);
-    el.pNewMin.value = clamp(uiPrefs().stepMin, 1, 240, 25);
-    markPreset();
-    el.card.classList.add('planning');
-    el.plan.hidden = false;
-    renderPlan();
-    if (planTaskId !== undefined) setTimeout(() => el.pNew.focus(), 0);
-  }
-  function closePlan() {
-    if (el.plan.hidden) return;
-    el.plan.hidden = true;
-    el.card.classList.remove('planning');
-    render();
-  }
-
-  const GRIP = '<svg viewBox="0 0 8 14"><circle cx="2" cy="2" r="1.2"/><circle cx="6" cy="2" r="1.2"/><circle cx="2" cy="7" r="1.2"/>' +
-    '<circle cx="6" cy="7" r="1.2"/><circle cx="2" cy="12" r="1.2"/><circle cx="6" cy="12" r="1.2"/></svg>';
-  const TICK = '<svg viewBox="0 0 10 10"><path d="M2 5.2l2 2L8 3"/></svg>';
-  const CROSS = '<svg viewBox="0 0 16 16"><path d="M5 5l6 6M11 5l-6 6"/></svg>';
-
-  /** Redraws the step list (not while typing: edits only save + update the summary). */
-  function renderPlan() {
-    if (el.plan.hidden) return;
-    const none = planTaskId === undefined;
-    el.pTask.disabled = none;
-    el.pNew.disabled = none;
-    const plan = getPlan(planTaskId);
-    const v = Timer.view();
-    const live = v && v.plan && String(v.taskId) === String(planTaskId);
-    const nowId = live && v.phase === 'work' ? v.plan.steps[v.plan.step].id : null;
-
-    el.pSteps.textContent = '';
-    if (!plan.steps.length) {
-      const li = document.createElement('li');
-      li.className = 'empty';
-      li.textContent = none ? (week ? 'No open tasks to plan.' : 'Loading tasks…') : 'No steps yet. Add the first one below.';
-      el.pSteps.appendChild(li);
-    }
-    plan.steps.forEach((x) => {
-      const li = document.createElement('li');
-      li.dataset.id = x.id;
-      li.className = (x.done ? 'done' : '') + (x.id === nowId ? ' now' : '');
-      li.innerHTML = `<span class="grip" title="Drag to reorder">${GRIP}</span>` +
-        `<button type="button" class="tick" title="${x.done ? 'Mark as not done' : 'Mark as done'}">${TICK}</button>` +
-        '<input class="title" maxlength="120" spellcheck="false">' +
-        '<span class="p-min"><input class="min" type="number" min="1" max="240" step="5" title="Focus minutes"><i>min</i></span>' +
-        `<button type="button" class="tool x" title="Remove step">${CROSS}</button>`;
-      li.querySelector('.title').value = x.title;
-      li.querySelector('.min').value = x.min;
-      el.pSteps.appendChild(li);
-    });
-    el.pBreak.value = plan.brk;
-    renderPlanSummary();
-  }
-
-  function renderPlanSummary() {
-    if (el.plan.hidden) return;
-    const plan = getPlan(planTaskId);
-    const left = todo(plan);
-    const v = Timer.view();
-    const live = v && v.plan && String(v.taskId) === String(planTaskId);
-    const focus = left.reduce((a, x) => a + x.min, 0);
-    const breaks = left.length > 1 ? plan.brk * (left.length - 1) : 0;
-    const at = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-
-    let html;
-    if (live) {
-      const where = v.phase === 'break' ? `break, then step <b>${v.plan.step + 2} of ${v.plan.stepCount}</b>` : `step <b>${v.plan.step + 1} of ${v.plan.stepCount}</b>`;
-      html = `Session running · ${where}<br>Ends around <b>${at(Date.now() + v.totalLeftMs)}</b>`;
-    }
-    else if (!plan.steps.length) html = 'Split the task into steps. Each step gets its own focus time, with a break between steps.';
-    else if (!left.length) html = '<b>Every step is ticked.</b><br>Mark the task Done from the card.';
-    else {
-      html = `<b>${left.length} step${left.length > 1 ? 's' : ''}</b> · <b>${hm(focus)}</b> focus` +
-        (breaks ? ` + ${hm(breaks)} breaks` : '') +
-        `<br>Start now and you're done around <b>${at(Date.now() + (focus + breaks) * 60000)}</b>`;
-    }
-    // a strip of the whole plan: steps as wide as their minutes, breaks between
-    if (plan.steps.length) {
-      const parts = [];
-      plan.steps.forEach((x, i) => {
-        if (i && plan.brk) parts.push(`<i class="br" style="flex:${plan.brk} 1 0"></i>`);
-        parts.push(`<i class="${x.done ? 'done' : ''}" style="flex:${x.min} 1 0"></i>`);
-      });
-      html += `<div class="p-strip">${parts.join('')}</div>`;
-    }
-    el.pSum.innerHTML = html;
-
-    const running = Timer.isRunning();
-    el.pStart.disabled = running || !left.length;
-    el.pStart.textContent = live ? 'Running' : 'Start session';
-    el.pClear.disabled = !plan.steps.some((x) => x.done);
-    el.pNote.textContent = running && !live ? 'Another session is running. Stop it to start this plan.' : '';
-  }
-
-  /** Changes the open plan and saves it. */
-  function editPlan(fn, redraw = true) {
-    if (planTaskId === undefined) return;
-    const plan = getPlan(planTaskId);
-    fn(plan);
-    savePlan(planTaskId, plan);
-    redraw ? renderPlan() : renderPlanSummary();
-    render();
-  }
-  const stepOf = (plan, node) => plan.steps.find((x) => x.id === node.closest('li').dataset.id);
-
-  function markPreset() {
-    el.pPresets.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.min === String(el.pNewMin.value)));
-  }
-
-  el.pAdd.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const title = el.pNew.value.trim();
-    if (!title || planTaskId === undefined) return;
-    const min = clamp(el.pNewMin.value, 1, 240, 25);
-    setUiPrefs({ stepMin: min });
-    editPlan((p) => p.steps.push({ id: newId(), title, min, done: false }));
-    el.pNew.value = '';
-    el.pNew.focus();
-    el.pSteps.scrollTop = el.pSteps.scrollHeight;
-  });
-  el.pNewMin.addEventListener('input', markPreset);
-  el.pPresets.addEventListener('click', (e) => {
-    const b = e.target.closest('button');
-    if (!b) return;
-    el.pNewMin.value = b.dataset.min;
-    markPreset();
-    el.pNew.focus();
-  });
-
-  el.pSteps.addEventListener('click', (e) => {
-    if (e.target.closest('.tick')) editPlan((p) => { const x = stepOf(p, e.target); x.done = !x.done; });
-    else if (e.target.closest('.x')) editPlan((p) => { const x = stepOf(p, e.target); p.steps.splice(p.steps.indexOf(x), 1); });
-  });
-  el.pSteps.addEventListener('change', (e) => {
-    const t = e.target;
-    if (t.classList.contains('title')) {
-      const title = t.value.trim();
-      if (!title) { renderPlan(); return; } // an empty name puts the old one back
-      editPlan((p) => { stepOf(p, t).title = title; }, false);
-    } else if (t.classList.contains('min')) {
-      const min = clamp(t.value, 1, 240, 25);
-      t.value = min;
-      editPlan((p) => { stepOf(p, t).min = min; }, false);
       renderPlan();
+      if (!el.menu.hidden) buildMenu();
     }
-  });
-  el.pSteps.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && e.target.matches('input')) e.target.blur();
-  });
-
-  // Reorder by dragging the grip (pointer events: works the same with mouse, pen and touch).
-  let drag = null;
-  function clearOver() { el.pSteps.querySelectorAll('.over-top, .over-bottom').forEach((n) => n.classList.remove('over-top', 'over-bottom')); }
-  el.pSteps.addEventListener('pointerdown', (e) => {
-    const g = e.target.closest('.grip');
-    if (!g || e.button !== 0) return;
-    e.preventDefault();
-    const li = g.closest('li');
-    drag = { id: li.dataset.id, target: null, side: null };
-    li.classList.add('drag');
-    g.setPointerCapture(e.pointerId);
-  });
-  el.pSteps.addEventListener('pointermove', (e) => {
-    if (!drag) return;
-    clearOver();
-    drag.target = null;
-    for (const li of el.pSteps.querySelectorAll('li[data-id]')) {
-      const r = li.getBoundingClientRect();
-      if (e.clientY >= r.top && e.clientY < r.bottom) {
-        if (li.dataset.id === drag.id) return;
-        drag.target = li.dataset.id;
-        drag.side = e.clientY < r.top + r.height / 2 ? 'top' : 'bottom';
-        li.classList.add('over-' + drag.side);
-        return;
-      }
-    }
-  });
-  function endDrag() {
-    if (!drag) return;
-    const { id, target, side } = drag;
-    drag = null;
-    clearOver();
-    el.pSteps.querySelectorAll('.drag').forEach((n) => n.classList.remove('drag'));
-    if (!target) return;
-    editPlan((p) => {
-      const [x] = p.steps.splice(p.steps.findIndex((y) => y.id === id), 1);
-      const to = p.steps.findIndex((y) => y.id === target);
-      p.steps.splice(side === 'top' ? to : to + 1, 0, x);
-    });
-  }
-  el.pSteps.addEventListener('pointerup', endDrag);
-  el.pSteps.addEventListener('pointercancel', () => { if (drag) { drag.target = null; endDrag(); } });
-
-  el.pBreak.addEventListener('change', () => {
-    const brk = clamp(el.pBreak.value, 0, 60, 5);
-    el.pBreak.value = brk;
-    setUiPrefs({ planBreak: brk });
-    editPlan((p) => { p.brk = brk; }, false);
-  });
-  el.pTask.addEventListener('change', () => { planTaskId = el.pTask.value; renderPlan(); });
-  el.pClear.addEventListener('click', () => {
-    if (!confirmTap(el.pClear, 'clear', 'Clear ticked')) return;
-    editPlan((p) => { p.steps = p.steps.filter((x) => !x.done); });
-  });
-  el.pStart.addEventListener('click', () => {
-    const t = planTask();
-    if (t && startPlan(t)) closePlan();
-  });
-  el.closePlan.addEventListener('click', closePlan);
-
-  /* ================= Pop out (browser only) ================= */
-
-  // Document Picture-in-Picture: a small always-on-top window in Chrome/Edge.
-  async function popOut() {
-    if (pipWin) return pipWin.close();
-    const w = await window.documentPictureInPicture.requestWindow({ width: 352, height: el.card.offsetHeight });
-    const link = w.document.createElement('link');
-    link.rel = 'stylesheet';
-    link.href = new URL('widget.css', location.href).href;
-    w.document.head.appendChild(link);
-    w.document.body.className = 'pip';
-    w.document.body.appendChild(el.card);
-    pipWin = w;
-    startTicker(w);
-    w.addEventListener('pagehide', () => {
-      document.body.appendChild(el.card);
-      pipWin = null;
-      startTicker(window);
-    });
   }
 
   /* ================= Wiring ================= */
 
-  el.startBtn.addEventListener('click', start);
-  el.pauseBtn.addEventListener('click', togglePause);
-  el.stopBtn.addEventListener('click', stop);
-  el.stepBtn.addEventListener('click', () => { unlockAudio(); Timer.skip(); });
-  el.planBtn.addEventListener('click', () => (el.plan.hidden ? openPlan() : closePlan()));
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !el.plan.hidden) closePlan();
+    if (e.key !== 'Escape') return;
+    if (isFull()) return exitFull();
+    if (!el.menu.hidden) return closeMenu();
+    if (isOpen()) closeIsland(true);
   });
-  el.doneBtn.addEventListener('click', done);
-  el.setBtn.addEventListener('click', () => (el.settings.hidden ? openSettings() : closeSettings()));
-  el.closeSet.addEventListener('click', closeSettings);
-  el.compactBtn.addEventListener('click', () => {
-    const on = el.card.classList.toggle('compact');
-    setUiPrefs({ compact: on });
-  });
-  if (uiPrefs().compact) el.card.classList.add('compact');
 
   if (desk) {
     show(el.hideBtn, true);
     show(el.quitBtn, true);
-    el.hideBtn.addEventListener('click', () => desk.hide());
+    el.hideBtn.addEventListener('click', () => { closeIsland(true); desk.hide(); });
     el.quitBtn.addEventListener('click', () => desk.quit());
-    // Keep the window exactly the size of the card (+ room for its shadow).
-    new ResizeObserver(() => {
-      const r = el.card.getBoundingClientRect();
-      desk.fit(Math.ceil(r.width) + 28, Math.ceil(r.height) + 28);
-    }).observe(el.card);
-  } else if ('documentPictureInPicture' in window) {
-    show(el.popBtn, true);
-    el.popBtn.addEventListener('click', popOut);
   }
 
   // Another tab (e.g. the main app) started or stopped a session.
-  window.addEventListener('storage', (e) => {
-    if (e.key === 'planner.timer' && !pipWin) location.reload();
-  });
+  window.addEventListener('storage', (e) => { if (e.key === 'planner.timer') location.reload(); });
 
-  // Refresh the week when the widget comes back into view, and every 5 min.
+  // Refresh the week when coming back, and every 5 minutes.
   window.addEventListener('focus', () => { if (Date.now() - lastLoad > 30000) loadWeek(); });
   setInterval(loadWeek, 5 * 60 * 1000);
+  setInterval(() => { Timer.tick(); render(); renderPlanSummary(); }, 1000);
 
-  // One tick per second, on whichever window shows the card (a hidden tab
-  // is throttled, a visible Picture-in-Picture window is not).
-  let ticker = 0, tickHost = window;
-  function startTicker(w) {
-    tickHost.clearInterval(ticker);
-    tickHost = w;
-    ticker = w.setInterval(() => { Timer.tick(); render(); renderPlanSummary(); }, 1000);
-  }
-  startTicker(window);
-
+  applyLook();
   Timer.tick();
   render();
+  renderPlan();
   loadWeek();
-  if (!Api.isConfigured()) openSettings();
+  if (!Api.isConfigured()) { openIsland(); pinned = true; el.pinBtn.classList.add('on'); openSettings(); }
 })();

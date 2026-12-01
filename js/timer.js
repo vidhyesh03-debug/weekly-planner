@@ -57,7 +57,7 @@
 
   function startSteps(o) {
     const now = Date.now();
-    const steps = o.steps.map((x) => ({ id: x.id, title: x.title, min: Math.max(1, +x.min || 1) }));
+    const steps = o.steps.map((x) => ({ id: x.id, title: x.title, min: Math.max(1 / 6, +x.min || 1) })); // at least 10 s
     s = {
       taskId: o.taskId,
       taskTitle: o.taskTitle,

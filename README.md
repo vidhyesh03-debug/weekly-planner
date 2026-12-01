@@ -239,52 +239,65 @@ the app). Bump `versionCode` in `android/app/build.gradle` for each new APK you 
   be built on the same PC (or with the same key), otherwise Android refuses to
   install over the old app and you'd have to uninstall first.
 
-## Windows widget (desk widget)
+## Windows widget (dynamic island)
 
-A small always-on-top card for the desktop: the current task, a flip-clock
-Pomodoro with a Focus / Rest pill, a live progress bar, the next task, and
-**Start focus / Pause / Stop / Done**. It is one web page (`widget.html`,
-`widget.css`, `js/desk.js`, plus the shared `js/api.js` and `js/timer.js`), so
-the same thing runs in two places:
+A thin dark strip across the whole top of the screen, like a menu bar: what
+you're on (left), the time left in the block (middle), time left in the
+session and the week count (right), and a progress line along its bottom
+edge. It is one web page (`widget.html`, `widget.css`, `js/desk.js`, plus the
+shared `js/api.js` and `js/timer.js`), so the same thing runs in two places:
 
 | Where | How |
 |---|---|
-| **Windows app** (`desktop/`) | Frameless window, always on top, opens when you sign in, lives in the tray (no taskbar button). Drag it anywhere; it remembers the spot. |
-| **Any browser** | `https://vidhyesh03-debug.github.io/weekly-planner/widget.html`. Same widget; in Chrome/Edge the ⧉ button pops it out into a small window that stays on top. |
+| **Windows app** (`desktop/`) | Always on top, opens when you sign in, lives in the tray (no taskbar button). Windows reserves the strip's 30 px like it does for the taskbar, so maximised windows start just below it. When a full-screen app runs (video, slides, games) the island steps aside. |
+| **Any browser** | `https://vidhyesh03-debug.github.io/weekly-planner/widget.html`. The same island at the top of the page. |
 
-- **Start focus** starts a session on the current task with your Total / Work /
-  Break lengths (⚙ settings; default 180 / 40 / 20, shared with the main app on
-  the same browser).
-- **Done** and **Stop** need a second tap (**Sure?**) within 3 s. Done ends the
-  session, logs it, marks the task done and shows the next one at once.
-- **≡** switches to a compact card (pill, task, clock, bar, buttons).
-- **–** hides it to the tray; click the tray icon to bring it back. The tray
-  menu has Always on top, Open when I sign in, Move to top-right corner, Quit.
+**Opening it.** Rest the mouse on the time in the middle of the strip. It
+drops down **compact**: just the timer (what's running, flip clock, progress,
+Start / Pause / Stop / Step done). The **⌄ arrow** under the timer widens it
+to the full width with a block on each side:
+
+- **Task** (left): a drop-down with this week's open tasks from the sheet
+  (carried-over ones marked), plus **My own tasks**: type any other task and
+  press Enter. Pick one and Start. Under it, **Focus / Break / Session** for a
+  normal Pomodoro, in any time: `25`, `7m`, `1h 30m`, `1:30`, `90s`.
+- **Plan** (right): split the picked task into steps (see below).
+
+Clicks pass through the strip except on the time, and the island folds away a
+moment after the mouse leaves (the pin keeps it open; Esc closes it).
+Toolbar: **⤢** full-screen timer, **pin**, **⚙** settings, **–** hide to tray.
+
+- **Full screen**: a big flip clock with the task, the step, progress and
+  Pause / Stop / Step done. Esc or the corner button leaves it.
+- **Done** and **Stop** need a second press (**Sure?**) within 3 s. Done ends
+  the session, logs it, and marks the task done in the sheet (an own task is
+  just removed).
+- **Settings**: Apps Script URL and token, **Island background** (how dark;
+  default 62%), **Full screen background** (default 85%), Keep windows below
+  the strip, Always on top, Open when I sign in.
 - Chime and a Windows notification at each Focus/Rest switch and at the end.
 
 ### Session plan (break a task into steps)
-The list icon in the header opens **Session plan**, for a task that needs
-several smaller steps:
-
-- Pick the task, then add steps. Each step has **its own focus time** (type
-  the minutes, or tap a quick length: 15 / 25 / 45 / 60), and there is one
-  **break between steps** setting (default 5 min, 0 = no breaks).
-- Rename a step or change its minutes in place, tick it off by hand, drag the
+- In the **Plan** block, add steps. Each step has **its own time**, any length
+  (`25`, `7m`, `1h 10m`, `1:30`, `90s`), and there is one **break between
+  steps** setting (default 5 min, 0 = no breaks).
+- Rename a step or change its time in place, tick it off by hand, drag the
   ⋮⋮ grip to reorder, × to remove. **Clear ticked** removes finished steps.
-- The summary shows the steps left, focus time + breaks, and when you'd finish
-  if you started now; the strip below shows each step as wide as its minutes.
-- **Start session** (or **Start plan** on the card) runs the unticked steps in
-  order: step 1 → break → step 2 → … The card shows **STEP 2 OF 4**, the step
-  as the headline with the task under it, one segment per step filling as you
-  go, time left in the plan, and **THEN** the step after. **Step done** ends a
-  step early (during a break the button is **Skip break**).
+- The summary shows the steps left, focus time + breaks and when you'd finish;
+  the strip under it shows each step as wide as its time.
+- **Start plan** runs the unticked steps in order: step 1 → break → step 2 → …
+  The island shows **STEP 2 OF 4**, one segment per step filling as you go,
+  time left in the plan, and **THEN** the step after. **Step done** ends a step
+  early (during a break: **Skip break**).
 - A step is ticked when its time runs out or you press Step done. When every
-  step is ticked the card says **ALL STEPS DONE** and Done is highlighted; the
-  task is only marked done in the sheet when you press Done.
-- The whole plan is logged as one row in Sessions (same columns as before).
-- Steps are saved on this computer only (in the widget's own storage), not in
-  the sheet, so they don't appear on the phone or another PC. Plans for tasks
-  that have left this week's list are cleared automatically.
+  step is ticked it says **ALL STEPS DONE** and Done is highlighted; the task
+  is only marked done in the sheet when you press Done.
+- A plan on a sheet task is logged as one row in Sessions (same columns).
+
+**Kept on this computer only** (the widget's own storage, not the sheet):
+your own tasks, plans, the picked task and the look. Sessions on **your own
+tasks are not sent to the sheet**: the Apps Script only accepts ids of tasks
+in the Tasks tab (by design, so junk can't be written to it).
 
 ### Building and installing (Windows)
 ```powershell
@@ -305,6 +318,13 @@ On first start, open ⚙ and enter the Apps Script URL and token.
 - **Timer per device:** a session started on the widget runs on that PC.
   Tasks, Done and Sessions are shared through the sheet.
 - It's an Electron app (about 100 MB on disk, roughly 100 to 150 MB of memory).
+- The strip is a separate always-on-top window as wide as the screen; the
+  part below the island is invisible and lets clicks through. Reserving the
+  top 30 px uses the Windows app-bar API (via the `koffi` package); Windows
+  gives the space back when the widget quits, hides or crashes. Turn it off
+  with Settings → Keep windows below the strip if you'd rather it float.
+- At low background settings the open island can be hard to read over busy
+  windows; raise Island background in Settings.
 
 ## Privacy and security notes
 
